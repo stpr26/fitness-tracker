@@ -87,3 +87,11 @@ describe('per-account local databases', () => {
     expect(await db.getItem('measurements', 'x2')).toBeUndefined();
   });
 });
+
+describe('Supabase URL normalisation', () => {
+  it('strips paths, slashes and quotes', () => {
+    expect(sync.normalizeSupabaseUrl('https://abc.supabase.co/rest/v1/')).toBe('https://abc.supabase.co');
+    expect(sync.normalizeSupabaseUrl(' https://abc.supabase.co/ ')).toBe('https://abc.supabase.co');
+    expect(sync.normalizeSupabaseUrl('"abc.supabase.co"')).toBe('https://abc.supabase.co');
+  });
+});

@@ -18,13 +18,20 @@ const LS_KEY = 'supabase.anonKey';
 export function getSupabaseConfig() {
   const url = localStorage.getItem(LS_URL) || import.meta.env.VITE_SUPABASE_URL || '';
   const key = localStorage.getItem(LS_KEY) || import.meta.env.VITE_SUPABASE_ANON_KEY || '';
-  return { url: url.trim(), key: key.trim(), fromEnv: !localStorage.getItem(LS_URL) && !!import.meta.env.VITE_SUPABASE_URL };
+  return { url: normalizeSupabaseUrl(url), key: key.trim(), fromEnv: !localStorage.getItem(LS_URL) && !!import.meta.env.VITE_SUPABASE_URL };
+}
+
+/** Keeps only "https://<ref>.supabase.co": copied URLs often carry "/rest/v1/", which breaks sign-in ("Invalid path specified in request URL"). */
+export function normalizeSupabaseUrl(raw: string) {
+  const s = (raw || '').trim().replace(/^["']|["']$/g, '');
+  if (!s) return '';
+  try { return new URL(/^https?:\/\//i.test(s) ? s : `https://${s}`).origin; } catch { return s.replace(/\/+$/, ''); }
 }
 
 export function saveSupabaseConfig(url: string, key: string) {
   const k = key.trim();
   if (/^sb_secret_/i.test(k) || /service_role/i.test(atobSafe(k.split('.')[1] || ''))) throw new Error('هذا مفتاح سري (secret / service_role). لا تستخدمه في المتصفح أبدًا؛ استخدم المفتاح العام (Publishable أو anon).');
-  if (url) localStorage.setItem(LS_URL, url.trim()); else localStorage.removeItem(LS_URL);
+  if (url) localStorage.setItem(LS_URL, normalizeSupabaseUrl(url)); else localStorage.removeItem(LS_URL);
   if (k) localStorage.setItem(LS_KEY, k); else localStorage.removeItem(LS_KEY);
   client = null;
 }
