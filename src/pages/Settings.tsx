@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { Download, Upload, Cloud, LogIn, LogOut, RefreshCw, Trash2, HardDrive, ScanLine, Sun, Moon } from 'lucide-react';
+import { Download, Upload, Cloud, LogOut, RefreshCw, Trash2, HardDrive, ScanLine, Sun, Moon } from 'lucide-react';
 import { Card, PageHeader, Field, Note, toast } from '../components/ui';
 import { useTheme } from '../components/Layout';
 import { exportFoodCSV, exportJSON, exportMeasurementsCSV, importJSON } from '../lib/backup';
 import { db, requestPersistentStorage } from '../lib/db';
-import { getSupabaseConfig, saveSupabaseConfig, signIn, signOut, signUp, subscribeSync, syncNow, type SyncState } from '../lib/sync';
+import { getSupabaseConfig, saveSupabaseConfig, signOut, subscribeSync, syncNow, type SyncState } from '../lib/sync';
 import { CLOUD_KEY_STORAGE } from '../lib/ocr';
 import { fmt } from '../lib/format';
 
@@ -76,8 +76,8 @@ export default function SettingsPage() {
             await db.records.clear();
             Object.keys(localStorage).filter((k) => k.startsWith('sync.lastPull')).forEach((k) => localStorage.removeItem(k));
             toast('حُذفت البيانات المحلية');
-          }}><Trash2 size={16} />حذف جميع البيانات المحلية</button>
-          <p className="mt-2 text-xs muted">يحذف البيانات من هذا المتصفح فقط؛ لا يحذف البيانات من قاعدة Supabase. عند تسجيل الدخول مجددًا ستُستعاد من السحابة.</p>
+          }}><Trash2 size={16} />حذف البيانات المحلية لهذا الحساب</button>
+          <p className="mt-2 text-xs muted">يحذف نسخة البيانات المحفوظة في هذا المتصفح فقط، ولا يمسّ بياناتك في Supabase. لاستعادتها من السحابة: سجّل الخروج ثم الدخول مجددًا. البيانات التي لم تُزامَن بعد ستُفقد.</p>
         </Card>
       </div>
     </div>
@@ -88,53 +88,49 @@ function SyncCard() {
   const cfg = getSupabaseConfig();
   const [url, setUrl] = useState(cfg.url);
   const [key, setKey] = useState(cfg.key);
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [s, setS] = useState<SyncState>({ status: 'off' });
-  const [busy, setBusy] = useState(false);
   useEffect(() => subscribeSync(setS), []);
+  const configured = !!(cfg.url && cfg.key);
 
   const saveCfg = () => {
-    try { saveSupabaseConfig(url, key); toast('تم حفظ الإعدادات؛ سيُعاد تحميل الصفحة'); setTimeout(() => location.reload(), 800); } catch (e: any) { alert(e.message); }
+    if (configured && !confirm('تغيير إعدادات الاتصال سيُعيد تحميل الصفحة وقد يطلب تسجيل الدخول من جديد. متابعة؟')) return;
+    try { saveSupabaseConfig(url, key); toast('تم الحفظ؛ سيُعاد تحميل الصفحة'); setTimeout(() => location.reload(), 800); } catch (e: any) { alert(e.message); }
   };
-  const run = async (fn: () => Promise<unknown>) => { setBusy(true); try { await fn(); } catch (e: any) { alert(e.message); } finally { setBusy(false); } };
+
+  const form = (
+    <div className="space-y-3">
+      <Field label="عنوان المشروع (Project URL)"><input className="input" dir="ltr" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://xxxx.supabase.co" /></Field>
+      <Field label="المفتاح العام (Publishable / anon key)" hint="مخصص للاستخدام في المتصفح، وبيانات كل مستخدم محمية بسياسات أمان الصفوف (RLS). لا تستخدم المفتاح السري (secret / service_role) أبدًا.">
+        <input className="input" dir="ltr" value={key} onChange={(e) => setKey(e.target.value)} />
+      </Field>
+      <button className="btn-secondary btn-sm" onClick={saveCfg}>حفظ إعدادات الاتصال</button>
+    </div>
+  );
 
   return (
-    <Card title="المزامنة السحابية (Supabase) — اختيارية" icon={<Cloud size={18} />}>
-      <div className="space-y-3">
-        <Field label="عنوان المشروع (Project URL)"><input className="input" dir="ltr" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://xxxx.supabase.co" /></Field>
-        <Field label="المفتاح العام (anon / publishable key)" hint="هذا المفتاح مخصص للاستخدام في المتصفح، وبياناتك محمية بسياسات أمان الصفوف (RLS). لا تستخدم مفتاح service_role أبدًا.">
-          <input className="input" dir="ltr" value={key} onChange={(e) => setKey(e.target.value)} />
-        </Field>
-        <button className="btn-secondary btn-sm" onClick={saveCfg}>حفظ إعدادات الاتصال</button>
-        {cfg.fromEnv && <p className="text-xs muted">الإعدادات الحالية مأخوذة من متغيرات البيئة وقت البناء.</p>}
-
-        {s.status !== 'off' && (
-          <div className="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
-            {s.status === 'signedOut' ? (
-              <div className="space-y-2">
-                <div className="text-sm font-semibold">تسجيل الدخول لتفعيل المزامنة</div>
-                <input className="input" dir="ltr" type="email" placeholder="email@example.com" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
-                <input className="input" dir="ltr" type="password" placeholder="••••••••" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" />
-                <div className="flex gap-2">
-                  <button className="btn-primary btn-sm" disabled={busy} onClick={() => run(() => signIn(email, password))}><LogIn size={14} />دخول</button>
-                  <button className="btn-secondary btn-sm" disabled={busy} onClick={() => run(async () => { const needConfirm = await signUp(email, password); toast(needConfirm ? 'تحقّق من بريدك لتأكيد الحساب' : 'أُنشئ الحساب'); })}>إنشاء حساب</button>
-                </div>
-              </div>
-            ) : (
-              <div className="space-y-2 text-sm">
-                <div>الحساب: <span dir="ltr" className="font-semibold">{s.email}</span></div>
-                <div>الحالة: {s.status === 'syncing' ? 'جارٍ المزامنة…' : s.status === 'error' ? <span className="text-rose-600">{s.message}</span> : <span className="text-emerald-600">متزامن</span>}{s.lastSync ? <span className="text-xs muted"> · آخر مزامنة {new Date(s.lastSync).toLocaleTimeString('ar-u-nu-latn')}</span> : null}</div>
-                <div className="flex gap-2">
-                  <button className="btn-secondary btn-sm" onClick={() => syncNow()}><RefreshCw size={14} />مزامنة الآن</button>
-                  <button className="btn-ghost btn-sm" onClick={() => signOut()}><LogOut size={14} />خروج</button>
-                </div>
-              </div>
-            )}
+    <Card title="الحساب والمزامنة السحابية" icon={<Cloud size={18} />}>
+      {!configured ? (
+        <div className="space-y-3">
+          <Note>الحسابات غير مفعّلة بعد: التطبيق يعمل محليًا على هذا الجهاز فقط. لتفعيل الحسابات لكل المستخدمين على كل الأجهزة، أضف إعدادات Supabase في GitHub (الطريقة الموصى بها في الدليل)، أو أدخلها هنا لهذا المتصفح فقط.</Note>
+          {form}
+        </div>
+      ) : (
+        <div className="space-y-3 text-sm">
+          <div>الحساب: <span dir="ltr" className="font-semibold">{s.email}</span></div>
+          <div>الحالة: {s.status === 'syncing' ? 'جارٍ المزامنة…' : s.status === 'error' ? <span className="text-rose-600">{s.message}</span> : <span className="text-emerald-600">متزامن</span>}{s.lastSync ? <span className="text-xs muted"> · آخر مزامنة {new Date(s.lastSync).toLocaleTimeString('ar-u-nu-latn')}</span> : null}</div>
+          <div className="flex gap-2">
+            <button className="btn-secondary btn-sm" onClick={() => syncNow()}><RefreshCw size={14} />مزامنة الآن</button>
+            <button className="btn-ghost btn-sm" onClick={() => confirm('تسجيل الخروج من هذا الحساب؟') && signOut()}><LogOut size={14} />تسجيل الخروج</button>
           </div>
-        )}
-        <Note>عند تفعيل المزامنة تُرفع جميع بياناتك المحلية إلى قاعدة بياناتك الخاصة وتُنزَّل منها، فتبقى محفوظة حتى لو مسحت المتصفح، وتتوفر على أجهزتك الأخرى. راجع الدليل التقني لإنشاء المشروع وتنفيذ ملف SQL.</Note>
-      </div>
+          <p className="text-xs muted">تُحفظ بياناتك في حسابك وتظهر على أي جهاز تسجّل الدخول منه بالحساب نفسه. لكل حساب نسخة منفصلة على الجهاز، فلا تختلط بيانات المستخدمين حتى على المتصفح نفسه.</p>
+          {!cfg.fromEnv && (
+            <details className="rounded-xl border border-slate-200 p-3 dark:border-slate-800">
+              <summary className="cursor-pointer text-xs font-semibold">إعدادات الاتصال (متقدم)</summary>
+              <div className="mt-3">{form}</div>
+            </details>
+          )}
+        </div>
+      )}
     </Card>
   );
 }

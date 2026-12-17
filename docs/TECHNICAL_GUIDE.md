@@ -117,13 +117,17 @@ In **Project Settings → API** (or **API Keys**):
 | **anon / publishable key** | Safe to put in the app. It is designed for browsers, and Row Level Security restricts each user to their own rows |
 | **service_role / secret key** | **Never** in the app, the repository or GitHub variables. It bypasses all security. The app refuses it if you paste it |
 
-### 6.5 Give the keys to the app (choose one)
-- **Option A, in the app (simplest):** open the site → **الإعدادات والنسخ الاحتياطي** → *المزامنة السحابية* → paste the URL and the anon key → save. They are stored only in that browser. Repeat on each device.
-- **Option B, at build time:** on GitHub, **Settings → Secrets and variables → Actions → Variables tab → New repository variable**. Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`, then re-run the workflow. Every device then gets the configuration automatically.
+### 6.5 Give the keys to the app
+- **Recommended — at build time (every device, every user):** on GitHub, **Settings → Secrets and variables → Actions → Variables tab → New repository variable**: add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`, then re-run the workflow. Every visitor then sees the sign-in screen automatically.
+- **Alternative — in the app:** while accounts are not configured, **الإعدادات والنسخ الاحتياطي → الحساب والمزامنة السحابية** lets you paste the URL and anon key for that browser only.
 - **Local development:** copy `.env.example` to `.env.local` and fill in both values.
 
-### 6.6 Sign in and sync
-In Settings, create an account (email + password) or sign in. On the first sign-in, all local data is uploaded. On another device, sign in with the same account to download everything.
+### 6.6 Accounts, sign-in and multiple users
+- Once configured, the app opens on a **sign-in screen** (تسجيل الدخول / حساب جديد / نسيت كلمة المرور). Each person creates an account with e-mail + password.
+- Each account's data is private (RLS) and appears on **any device** where that account signs in.
+- On each device every account gets its **own local IndexedDB database** (`fitness-tracker-ar-u-<user id>`), so several people can even share one browser without mixing data. Signing out keeps that account's local copy for the next sign-in.
+- Data entered before accounts were enabled (database `fitness-tracker-ar`) is offered — once per device — to the first account that signs in.
+- Sign-up policy: keep **Allow new users to sign up** enabled while people still need to register; disable it afterwards if you want a closed group. For simplicity disable **Confirm email** (the built-in mailer is rate-limited); if you keep it, the confirmation and password-reset links must be opened **in the same browser** that requested them (PKCE flow).
 
 ### 6.7 Security summary
 - RLS policies: `select/insert/update/delete … using (auth.uid() = user_id)`, so each user can only see and change their own rows.

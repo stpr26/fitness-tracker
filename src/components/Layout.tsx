@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { LayoutDashboard, User, Target, UtensilsCrossed, Database, ScanLine, Calculator, Dumbbell, Flame, LineChart, Settings, Moon, Sun, Menu, X, Cloud, CloudOff, RefreshCw } from 'lucide-react';
-import { subscribeSync, syncNow, type SyncState } from '../lib/sync';
+import { LayoutDashboard, User, Target, UtensilsCrossed, Database, ScanLine, Calculator, Dumbbell, Flame, LineChart, Settings, Moon, Sun, Menu, X, Cloud, CloudOff, RefreshCw, LogOut, UserCircle2 } from 'lucide-react';
+import { signOut, subscribeAuth, subscribeSync, syncNow, type AuthState, type SyncState } from '../lib/sync';
 
 export const NAV = [
   { to: '/', label: 'لوحة التحكم', icon: LayoutDashboard },
@@ -47,6 +47,19 @@ function SyncBadge() {
   );
 }
 
+function AccountBox() {
+  const [a, setA] = useState<AuthState | null>(null);
+  useEffect(() => subscribeAuth(setA), []);
+  if (!a?.user) return null;
+  return (
+    <div className="flex items-center gap-2 border-t border-slate-200 px-3 py-2.5 dark:border-slate-800">
+      <UserCircle2 size={20} className="shrink-0 text-slate-400" />
+      <span className="min-w-0 flex-1 truncate text-xs font-semibold" dir="ltr" style={{ textAlign: 'right' }} title={a.user.email}>{a.user.email}</span>
+      <button className="btn-ghost btn-sm shrink-0" onClick={() => confirm('تسجيل الخروج من هذا الحساب؟') && signOut()}><LogOut size={14} />خروج</button>
+    </div>
+  );
+}
+
 export function Layout({ children }: { children: ReactNode }) {
   const [dark, setDark] = useTheme();
   const [open, setOpen] = useState(false);
@@ -76,6 +89,7 @@ export function Layout({ children }: { children: ReactNode }) {
           </div>
         </div>
         <div className="flex-1 overflow-y-auto">{nav}</div>
+        <AccountBox />
         <div className="flex items-center justify-between border-t border-slate-200 p-3 dark:border-slate-800">
           <SyncBadge />
           <button className="btn-ghost !p-2" onClick={() => setDark(!dark)} aria-label="تبديل المظهر">{dark ? <Sun size={18} /> : <Moon size={18} />}</button>
@@ -100,6 +114,7 @@ export function Layout({ children }: { children: ReactNode }) {
               <button className="btn-ghost !p-2" onClick={() => setOpen(false)} aria-label="إغلاق"><X size={18} /></button>
             </div>
             {nav}
+            <AccountBox />
           </div>
         </div>
       )}

@@ -19,17 +19,36 @@ export interface StoredRecord {
   dirty: 0 | 1; // 1 = not yet pushed to cloud
 }
 
-class AppDB extends Dexie {
+export class AppDB extends Dexie {
   records!: Table<StoredRecord, [CollectionName, string]>;
-  constructor() {
-    super('fitness-tracker-ar');
+  constructor(name: string) {
+    super(name);
     this.version(1).stores({
       records: '[collection+id], collection, [collection+date], dirty, updatedAt',
     });
   }
 }
 
-export const db = new AppDB();
+/** Database used without an account (cloud sync not configured). Also the name used by v1.0 of the app. */
+export const LOCAL_DB_NAME = 'fitness-tracker-ar';
+export const userDbName = (uid: string) => `fitness-tracker-ar-u-${uid}`;
+
+/**
+ * The active database. Each signed-in account gets its OWN IndexedDB database on
+ * the device, so several people can use the same browser without mixing data.
+ * `db` is a live ES-module binding: every importer sees the switch. The React
+ * tree is re-mounted (keyed by user id) after a switch so live queries re-subscribe.
+ */
+export let db = new AppDB(LOCAL_DB_NAME);
+export let currentUserId: string | null = null;
+
+export function switchDatabase(uid: string | null) {
+  const name = uid ? userDbName(uid) : LOCAL_DB_NAME;
+  currentUserId = uid;
+  if (db.name === name) return;
+  db.close();
+  db = new AppDB(name);
+}
 
 type Listener = () => void;
 const writeListeners = new Set<Listener>();

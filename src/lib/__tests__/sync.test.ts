@@ -42,6 +42,7 @@ beforeAll(async () => {
   store.set('supabase.anonKey', 'eyJhbGciOiJIUzI1NiJ9.eyJyb2xlIjoiYW5vbiJ9.x');
   db = await import('../db');
   sync = await import('../sync');
+  db.switchDatabase('u1');
 });
 
 describe('cloud sync', () => {
@@ -70,5 +71,19 @@ describe('cloud sync', () => {
     await sync.syncNow();
     expect((await db.getItem('measurements', 'm2'))?.weightKg).toBe(88);
     expect(server.find((s) => s.id === 'm2').data.weightKg).toBe(88);
+  });
+});
+
+describe('per-account local databases', () => {
+  it('keeps each account isolated on the same device and refuses cross-account sync', async () => {
+    db.switchDatabase('u2');
+    expect(await db.getItem('measurements', 'm1')).toBeUndefined(); // u1's data is not visible to u2
+    await db.putItem('measurements', { id: 'x2', date: '2026-12-05', weightKg: 60 });
+    const before = server.length;
+    await sync.syncNow(); // session belongs to u1 → must not push u2's records
+    expect(server.length).toBe(before);
+    db.switchDatabase('u1');
+    expect((await db.getItem('measurements', 'm1'))?.weightKg).toBe(89);
+    expect(await db.getItem('measurements', 'x2')).toBeUndefined();
   });
 });

@@ -1,4 +1,7 @@
+import { useEffect, useState } from 'react';
 import { HashRouter, Route, Routes } from 'react-router-dom';
+import { subscribeAuth, type AuthState } from './lib/sync';
+import { LoadingScreen, LoginScreen, NewPasswordScreen } from './components/AuthScreens';
 import { Layout } from './components/Layout';
 import { ToastHost } from './components/ui';
 import Dashboard from './pages/Dashboard';
@@ -13,8 +16,20 @@ import Energy from './pages/Energy';
 import ProgressPage from './pages/Progress';
 import SettingsPage from './pages/Settings';
 
-// HashRouter keeps deep links working on GitHub Pages (no server-side rewrites).
+// Shows the sign-in screen when accounts (Supabase) are configured; otherwise
+// the app runs in local-only mode. The tree is keyed by the user id so that all
+// live queries re-subscribe to that account's own local database.
 export default function App() {
+  const [auth, setAuth] = useState<AuthState | null>(null);
+  useEffect(() => subscribeAuth(setAuth), []);
+  if (!auth || !auth.ready) return <LoadingScreen />;
+  if (auth.configured && !auth.user) return <><LoginScreen /><ToastHost /></>;
+  if (auth.recovery) return <NewPasswordScreen />;
+  return <MainApp key={auth.user?.id ?? 'local'} />;
+}
+
+// HashRouter keeps deep links working on GitHub Pages (no server-side rewrites).
+function MainApp() {
   return (
     <HashRouter>
       <Layout>

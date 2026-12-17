@@ -1,12 +1,15 @@
-import { createClient, type SupabaseClient, type Session } from '@supabase/supabase-js';
-import { db, onLocalWrite, type StoredRecord } from './db';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
+import { AppDB, LOCAL_DB_NAME, currentUserId, db, onLocalWrite, switchDatabase, type StoredRecord } from './db';
 
 /**
- * Optional cloud sync with Supabase. The app is fully functional without it
- * (local IndexedDB). When configured and signed in, every local change is pushed
- * to the `records` table and remote changes are pulled. Conflicts resolve by
- * last-write-wins on the client timestamp. Row Level Security guarantees each
- * user only reads/writes their own rows.
+ * Accounts + cloud sync with Supabase.
+ *
+ * - Not configured → the app works locally only (one shared local database).
+ * - Configured → a sign-in screen is shown. Each account has its own local
+ *   database on the device and its own rows in the `records` table (protected
+ *   by Row Level Security), so several people can use the app — even on the
+ *   same browser — and each can sign in from any device.
+ * - Local changes are pushed, remote changes pulled; last write wins.
  */
 
 const LS_URL = 'supabase.url';
@@ -19,9 +22,10 @@ export function getSupabaseConfig() {
 }
 
 export function saveSupabaseConfig(url: string, key: string) {
-  if (/service_role/i.test(atobSafe(key.split('.')[1] || ''))) throw new Error('هذا مفتاح service_role السري. لا تستخدمه في المتصفح أبدًا؛ استخدم المفتاح العام (anon / publishable).');
+  const k = key.trim();
+  if (/^sb_secret_/i.test(k) || /service_role/i.test(atobSafe(k.split('.')[1] || ''))) throw new Error('هذا مفتاح سري (secret / service_role). لا تستخدمه في المتصفح أبدًا؛ استخدم المفتاح العام (Publishable أو anon).');
   if (url) localStorage.setItem(LS_URL, url.trim()); else localStorage.removeItem(LS_URL);
-  if (key) localStorage.setItem(LS_KEY, key.trim()); else localStorage.removeItem(LS_KEY);
+  if (k) localStorage.setItem(LS_KEY, k); else localStorage.removeItem(LS_KEY);
   client = null;
 }
 
@@ -32,9 +36,27 @@ export function getClient(): SupabaseClient | null {
   if (client) return client;
   const { url, key } = getSupabaseConfig();
   if (!url || !key) return null;
-  try { client = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true } }); } catch { client = null; }
+  try {
+    // PKCE: e-mail links come back as "?code=…", which does not clash with the app's hash routes.
+    client = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, flowType: 'pkce' } });
+  } catch { client = null; }
   return client;
 }
+
+/* ------------------------------------------------------------------ auth */
+
+export interface AuthState {
+  configured: boolean;
+  ready: boolean; // initial session known
+  user: { id: string; email: string } | null;
+  recovery: boolean; // opened a password-reset link → must set a new password
+}
+let auth: AuthState = { configured: false, ready: false, user: null, recovery: false };
+const authListeners = new Set<(s: AuthState) => void>();
+export const subscribeAuth = (fn: (s: AuthState) => void) => { authListeners.add(fn); fn(auth); return () => { authListeners.delete(fn); }; };
+const setAuth = (p: Partial<AuthState>) => { auth = { ...auth, ...p }; authListeners.forEach((fn) => fn(auth)); };
+
+/* ------------------------------------------------------------------ sync state */
 
 export type SyncState = { status: 'off' | 'signedOut' | 'idle' | 'syncing' | 'error'; message?: string; lastSync?: number; email?: string };
 let state: SyncState = { status: 'off' };
@@ -44,37 +66,33 @@ const setState = (s: Partial<SyncState>) => { state = { ...state, ...s }; listen
 
 const lastPullKey = (uid: string) => `sync.lastPull.${uid}`;
 
-async function currentSession(): Promise<Session | null> {
-  const c = getClient();
-  if (!c) return null;
-  const { data } = await c.auth.getSession();
-  return data.session;
-}
-
 let running = false;
 let pending = false;
 export async function syncNow(): Promise<void> {
   const c = getClient();
   if (!c) { setState({ status: 'off' }); return; }
-  const session = await currentSession();
+  const { data: { session } } = await c.auth.getSession();
   if (!session) { setState({ status: 'signedOut', email: undefined }); return; }
+  const userId = session.user.id;
+  // Never sync one account's local database with another account's rows.
+  if (currentUserId !== userId) return;
   if (running) { pending = true; return; }
   running = true;
+  const d = db; // pin the database for this whole run
   setState({ status: 'syncing', email: session.user.email ?? undefined, message: undefined });
   try {
-    const userId = session.user.id;
     // 1) Push dirty local records
-    const dirty = await db.records.where('dirty').equals(1).toArray();
+    const dirty = await d.records.where('dirty').equals(1).toArray();
     for (let i = 0; i < dirty.length; i += 400) {
       const chunk = dirty.slice(i, i + 400);
       const { error } = await c.from('records').upsert(chunk.map((r) => ({
         user_id: userId, collection: r.collection, id: r.id, date: r.date || null, data: r.data, updated_ms: r.updatedAt, deleted: !!r.deleted,
       })), { onConflict: 'user_id,collection,id' });
       if (error) throw error;
-      await db.transaction('rw', db.records, async () => {
+      await d.transaction('rw', d.records, async () => {
         for (const r of chunk) {
-          const cur = await db.records.get([r.collection, r.id]);
-          if (cur && cur.updatedAt === r.updatedAt) await db.records.update([r.collection, r.id], { dirty: 0 });
+          const cur = await d.records.get([r.collection, r.id]);
+          if (cur && cur.updatedAt === r.updatedAt) await d.records.update([r.collection, r.id], { dirty: 0 });
         }
       });
     }
@@ -88,12 +106,12 @@ export async function syncNow(): Promise<void> {
         .gte('server_updated_at', since).order('server_updated_at', { ascending: true }).range(from, from + page - 1);
       if (error) throw error;
       if (!data?.length) break;
-      await db.transaction('rw', db.records, async () => {
+      await d.transaction('rw', d.records, async () => {
         for (const r of data) {
-          const local = await db.records.get([r.collection, r.id]);
+          const local = await d.records.get([r.collection, r.id]);
           if (!local || (r.updated_ms > local.updatedAt)) {
             const rec: StoredRecord = { collection: r.collection, id: r.id, date: r.date || '', data: r.data, updatedAt: r.updated_ms, deleted: r.deleted ? 1 : 0, dirty: 0 };
-            await db.records.put(rec);
+            await d.records.put(rec);
           }
           if (r.server_updated_at > maxServer) maxServer = r.server_updated_at;
         }
@@ -113,38 +131,116 @@ export async function syncNow(): Promise<void> {
 
 function translateError(m: string) {
   if (/relation .*records.* does not exist|Could not find the table/i.test(m)) return 'جدول records غير موجود في قاعدة البيانات. نفّذ ملف الترحيل SQL أولًا (راجع الدليل التقني).';
-  if (/Failed to fetch|NetworkError/i.test(m)) return 'تعذّر الاتصال بالخادم. تحقّق من الإنترنت ومن عنوان المشروع.';
+  if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return 'تعذّر الاتصال بالخادم. تحقّق من الإنترنت ومن عنوان المشروع.';
   if (/JWT|invalid api key|Invalid API key/i.test(m)) return 'مفتاح Supabase غير صالح.';
   return m;
 }
+
+/** Arabic messages for the common Supabase auth errors. */
+export function authErrorAr(m: string) {
+  if (/Invalid login credentials/i.test(m)) return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
+  if (/Email not confirmed/i.test(m)) return 'لم يُؤكَّد البريد الإلكتروني بعد. افتح رابط التأكيد المرسل إلى بريدك.';
+  if (/already registered|already been registered|User already/i.test(m)) return 'يوجد حساب بهذا البريد الإلكتروني. سجّل الدخول بدلًا من ذلك.';
+  if (/Password should be at least|weak password|weak_password/i.test(m)) return 'كلمة المرور ضعيفة: استخدم 8 أحرف على الأقل.';
+  if (/Signups not allowed|signup is disabled/i.test(m)) return 'إنشاء الحسابات الجديدة متوقف حاليًا. تواصل مع مدير الموقع.';
+  if (/rate limit|too many|over_email_send_rate_limit|For security purposes/i.test(m)) return 'محاولات كثيرة خلال وقت قصير. انتظر قليلًا ثم حاول مجددًا.';
+  if (/Unable to validate email|invalid format|email_address_invalid/i.test(m)) return 'صيغة البريد الإلكتروني غير صحيحة.';
+  if (/Failed to fetch|NetworkError|Load failed/i.test(m)) return 'تعذّر الاتصال بالخادم. تحقّق من الإنترنت.';
+  if (/New password should be different/i.test(m)) return 'كلمة المرور الجديدة يجب أن تختلف عن القديمة.';
+  return m;
+}
+
+/* ------------------------------------------------------------------ start-up */
 
 let started = false;
 export function startAutoSync() {
   if (started) return;
   started = true;
   const c = getClient();
-  if (!c) { setState({ status: 'off' }); return; }
-  c.auth.onAuthStateChange((_evt, session) => {
-    setState({ status: session ? 'idle' : 'signedOut', email: session?.user.email ?? undefined });
-    if (session) syncNow();
+  if (!c) {
+    switchDatabase(null);
+    setState({ status: 'off' });
+    setAuth({ configured: false, ready: true, user: null });
+    return;
+  }
+  setAuth({ configured: true, ready: false });
+  c.auth.onAuthStateChange((event, session) => {
+    const user = session ? { id: session.user.id, email: session.user.email ?? '' } : null;
+    if (user?.id !== currentUserId || !auth.ready) switchDatabase(user ? user.id : null);
+    setAuth({ ready: true, user, recovery: event === 'PASSWORD_RECOVERY' ? true : user ? auth.recovery : false });
+    setState({ status: user ? 'idle' : 'signedOut', email: user?.email });
+    // Never call Supabase from inside this callback (it can dead-lock); defer.
+    if (user) setTimeout(() => { offerLegacyImport(user.id).finally(syncNow); }, 0);
   });
   let t: any;
   onLocalWrite(() => { clearTimeout(t); t = setTimeout(syncNow, 3000); });
   setInterval(syncNow, 60_000);
   window.addEventListener('focus', () => syncNow());
   window.addEventListener('online', () => syncNow());
-  syncNow();
 }
+
+/**
+ * Data entered before accounts were enabled lives in the shared local database.
+ * The first account that signs in on this device is offered to take it over (once per device).
+ */
+async function offerLegacyImport(uid: string) {
+  const flag = 'legacyLocalData.handled';
+  if (localStorage.getItem(flag)) return;
+  if (!(await Dexie_exists(LOCAL_DB_NAME))) { localStorage.setItem(flag, 'none'); return; }
+  const legacy = new AppDB(LOCAL_DB_NAME);
+  try {
+    const recs = (await legacy.records.toArray()).filter((r) => !r.deleted);
+    if (!recs.length) { localStorage.setItem(flag, 'none'); return; }
+    const ok = confirm(`وُجدت بيانات محفوظة على هذا الجهاز من قبل تفعيل الحسابات (${recs.length} سجلًا).\n\nهل تريد نقلها إلى حسابك الحالي؟\n\nاختر «إلغاء» إن لم تكن هذه البيانات لك.`);
+    localStorage.setItem(flag, ok ? uid : 'declined');
+    if (!ok || currentUserId !== uid) return;
+    const now = Date.now();
+    await db.records.bulkPut(recs.map((r) => ({ ...r, dirty: 1 as const, updatedAt: Math.max(r.updatedAt, now) })));
+  } finally { legacy.close(); }
+}
+
+async function Dexie_exists(name: string) {
+  try {
+    const dbs = await (indexedDB as any).databases?.();
+    if (Array.isArray(dbs)) return dbs.some((d: any) => d.name === name);
+  } catch { /* ignore */ }
+  return true; // unknown → try opening
+}
+
+/* ------------------------------------------------------------------ account actions */
+
+const redirectUrl = () => window.location.origin + import.meta.env.BASE_URL;
 
 export async function signIn(email: string, password: string) {
   const c = getClient(); if (!c) throw new Error('لم يُضبط Supabase بعد.');
-  const { error } = await c.auth.signInWithPassword({ email, password });
-  if (error) throw new Error(error.message === 'Invalid login credentials' ? 'البريد الإلكتروني أو كلمة المرور غير صحيحة.' : error.message);
+  const { error } = await c.auth.signInWithPassword({ email: email.trim(), password });
+  if (error) throw new Error(authErrorAr(error.message));
 }
+
+/** Returns true when an e-mail confirmation is required before signing in. */
 export async function signUp(email: string, password: string) {
   const c = getClient(); if (!c) throw new Error('لم يُضبط Supabase بعد.');
-  const { data, error } = await c.auth.signUp({ email, password, options: { emailRedirectTo: window.location.origin + import.meta.env.BASE_URL } });
-  if (error) throw new Error(error.message);
-  return !data.session; // true = email confirmation required
+  const { data, error } = await c.auth.signUp({ email: email.trim(), password, options: { emailRedirectTo: redirectUrl() } });
+  if (error) throw new Error(authErrorAr(error.message));
+  // Supabase returns a user with no identities when the e-mail is already registered (and confirmations are on).
+  if (data.user && Array.isArray(data.user.identities) && data.user.identities.length === 0) throw new Error(authErrorAr('User already registered'));
+  return !data.session;
 }
-export async function signOut() { await getClient()?.auth.signOut(); setState({ status: 'signedOut', email: undefined }); }
+
+export async function sendPasswordReset(email: string) {
+  const c = getClient(); if (!c) throw new Error('لم يُضبط Supabase بعد.');
+  const { error } = await c.auth.resetPasswordForEmail(email.trim(), { redirectTo: redirectUrl() });
+  if (error) throw new Error(authErrorAr(error.message));
+}
+
+export async function updatePassword(password: string) {
+  const c = getClient(); if (!c) throw new Error('لم يُضبط Supabase بعد.');
+  const { error } = await c.auth.updateUser({ password });
+  if (error) throw new Error(authErrorAr(error.message));
+  setAuth({ recovery: false });
+}
+
+export async function signOut() {
+  await syncNow().catch(() => {}); // push last changes first
+  await getClient()?.auth.signOut();
+}
