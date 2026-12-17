@@ -36,6 +36,8 @@ export interface Profile {
   fatPercent: number; // % of calories
   waterTargetMl: number;
   resistanceMet: number; // MET used for estimating resistance-training kcal
+  cycleDays: number; // length of the training cycle in days (1–14)
+  cycleStart?: string; // date (YYYY-MM-DD) that is "اليوم الأول" of the cycle
   notes?: string;
 }
 
@@ -45,8 +47,23 @@ export interface Measurement {
   weightKg: number;
   bodyFat?: number | null;
   waistCm?: number | null;
+  hipCm?: number | null;
+  neckCm?: number | null;
+  chestCm?: number | null;
+  armCm?: number | null;
+  thighCm?: number | null;
   notes?: string;
 }
+
+/** Optional tape measurements (cm) recorded with a measurement. */
+export const TAPE_FIELDS: { key: 'waistCm' | 'hipCm' | 'neckCm' | 'chestCm' | 'armCm' | 'thighCm'; label: string }[] = [
+  { key: 'waistCm', label: 'محيط الخصر' },
+  { key: 'hipCm', label: 'محيط الورك' },
+  { key: 'neckCm', label: 'محيط الرقبة' },
+  { key: 'chestCm', label: 'محيط الصدر' },
+  { key: 'armCm', label: 'محيط الذراع' },
+  { key: 'thighCm', label: 'محيط الفخذ' },
+];
 
 export interface Product {
   id: string;
@@ -103,7 +120,7 @@ export interface CardioPlan {
 
 export interface WorkoutDay {
   id: string; // 'd0'..'d6'
-  dayOfWeek: number; // 0 = Sunday
+  dayOfWeek: number; // index of the day in the training cycle: 0 = اليوم الأول, 1 = اليوم الثاني, … (name kept for data compatibility)
   isRest: boolean;
   name: string;
   muscleGroups: string[];
@@ -167,7 +184,12 @@ export const MEALS: { key: MealType; label: string }[] = [
   { key: 'other', label: 'أخرى' },
 ];
 
-export const DAY_NAMES = ['الأحد', 'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
+const ORDINALS = ['الأول', 'الثاني', 'الثالث', 'الرابع', 'الخامس', 'السادس', 'السابع', 'الثامن', 'التاسع', 'العاشر', 'الحادي عشر', 'الثاني عشر', 'الثالث عشر', 'الرابع عشر'];
+/** "اليوم الأول", "اليوم الثاني", … for a cycle-day index (0-based). */
+export const cycleDayLabel = (i: number) => `اليوم ${ORDINALS[i] ?? i + 1}`;
+export const MAX_CYCLE_DAYS = 14;
+/** Correct Arabic count of days: يوم واحد، يومان، 3–10 أيام، 11+ يومًا. */
+export const daysWord = (n: number) => (n === 1 ? 'يوم واحد' : n === 2 ? 'يومان' : n <= 10 ? `${n} أيام` : `${n} يومًا`);
 
 export const DEFAULT_PROFILE: Profile = {
   id: 'me',
@@ -186,4 +208,5 @@ export const DEFAULT_PROFILE: Profile = {
   fatPercent: 25,
   waterTargetMl: 2500,
   resistanceMet: 5,
+  cycleDays: 7,
 };

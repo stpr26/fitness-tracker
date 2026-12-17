@@ -13,6 +13,7 @@ export interface DayRow {
   balance: number | null;
   weight: number | null; bodyFat: number | null; fatMass: number | null;
   weightMA: number | null;
+  tape: Partial<Record<'waistCm' | 'hipCm' | 'neckCm' | 'chestCm' | 'armCm' | 'thighCm', number | null>>;
   workouts: number;
   plannedTraining: boolean;
   expenditureSource: string | null;
@@ -52,7 +53,7 @@ export function useDailySeries(model: AppModel, from: string, to: string) {
         target, targetProtein: tp, targetCarbs: tc, targetFat: tf,
         expenditure, balance: logged && expenditure != null ? t.kcal - expenditure : null,
         weight: m?.weightKg ?? null, bodyFat: m?.bodyFat ?? null, fatMass: m?.bodyFat != null ? (m.weightKg * m.bodyFat) / 100 : null,
-        weightMA: null, workouts: workouts.filter((w) => w.date === date).length, plannedTraining, expenditureSource: src,
+        weightMA: null, tape: m ? { waistCm: m.waistCm, hipCm: m.hipCm, neckCm: m.neckCm, chestCm: m.chestCm, armCm: m.armCm, thighCm: m.thighCm } : {}, workouts: workouts.filter((w) => w.date === date).length, plannedTraining, expenditureSource: src,
       });
     }
     void lastBf;

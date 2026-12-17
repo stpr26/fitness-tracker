@@ -7,6 +7,7 @@ import { useAppModel } from '../lib/model';
 import { useDailySeries, type DayRow } from '../lib/series';
 import { linearTrend, sumNutrients } from '../lib/calc';
 import { useRange } from '../lib/db';
+import { TAPE_FIELDS } from '../lib/types';
 import { addDays, daysBetween, fmt, fmtShort, fmtSigned, todayISO, weekStart, parseISO } from '../lib/format';
 
 type RangeKey = '7' | '30' | '90' | '365' | 'custom';
@@ -14,7 +15,7 @@ type Gran = 'day' | 'week' | 'month';
 
 const monthFmt = new Intl.DateTimeFormat('ar-u-ca-gregory-nu-latn', { month: 'short', year: '2-digit' });
 
-interface Point { key: string; label: string; weight: number | null; weightMA: number | null; trend: number | null; bodyFat: number | null; fatMass: number | null; kcal: number | null; target: number | null; protein: number | null; carbs: number | null; fat: number | null; balance: number | null; workouts: number; trainingPlanned: number; restDays: number; logged: number }
+interface Point { tape: Record<string, number | null>; key: string; label: string; weight: number | null; weightMA: number | null; trend: number | null; bodyFat: number | null; fatMass: number | null; kcal: number | null; target: number | null; protein: number | null; carbs: number | null; fat: number | null; balance: number | null; workouts: number; trainingPlanned: number; restDays: number; logged: number }
 
 const avg = (xs: (number | null)[]) => { const v = xs.filter((x): x is number => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
 
@@ -28,6 +29,7 @@ function aggregate(rows: DayRow[], gran: Gran, from: string): Point[] {
     const logged = rs.filter((r) => r.logged);
     const mid = rs[Math.floor(rs.length / 2)].date;
     return {
+      tape: Object.fromEntries(TAPE_FIELDS.map((t) => [t.key, avg(rs.map((r) => r.tape[t.key] ?? null))])),
       key: k,
       label: gran === 'month' ? monthFmt.format(parseISO(k + '-01')) : fmtShort(k),
       weight: avg(rs.map((r) => r.weight)),
@@ -139,6 +141,23 @@ export default function ProgressPage() {
             </ChartBox>
           )}
         </Card>
+
+        {points.some((p) => TAPE_FIELDS.some((t) => p.tape[t.key] != null)) && (
+          <Card title="محيطات الجسم (سم)">
+            <ChartBox>
+              <LineChart data={points.map((p) => ({ ...p, ...p.tape }))} margin={{ top: 8, right: 4, left: 4, bottom: 0 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                <XAxis {...xProps} />
+                <YAxis {...yProps} domain={['auto', 'auto']} />
+                <Tooltip contentStyle={tooltipStyle} formatter={numFmt} />
+                <Legend wrapperStyle={{ fontSize: 12 }} />
+                {TAPE_FIELDS.filter((t) => points.some((p) => p.tape[t.key] != null)).map((t, i) => (
+                  <Line key={t.key} dataKey={t.key} name={t.label} stroke={['#f59e0b', '#8b5cf6', '#0ea5e9', '#e11d48', '#10b981', '#64748b'][i % 6]} strokeWidth={2} dot={{ r: 3 }} connectNulls />
+                ))}
+              </LineChart>
+            </ChartBox>
+          </Card>
+        )}
 
         <Card title="السعرات المستهلكة مقابل الهدف">
           {!loggedDays.length ? <Empty>لا توجد وجبات مسجلة في هذه الفترة.</Empty> : (

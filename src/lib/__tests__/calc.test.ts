@@ -93,3 +93,36 @@ describe('Arabic input helpers', () => {
   });
   it('normalizes search', () => expect(normalizeSearch('لَبنة إكسترا')).toBe(normalizeSearch('لبنه اكسترا')));
 });
+
+describe('numbered training cycle', () => {
+  it('maps dates onto cycle days and repeats after the last day', async () => {
+    const { cycleIndex, targetForDate } = await import('../calc');
+    expect(cycleIndex('2026-12-18', 4, '2026-12-18')).toBe(0);
+    expect(cycleIndex('2026-12-18', 4, '2026-12-21')).toBe(3);
+    expect(cycleIndex('2026-12-18', 4, '2026-12-22')).toBe(0);
+    expect(cycleIndex('2026-12-18', 4, '2026-12-17')).toBe(3); // before the start date
+    const sp: Profile = { ...p, tdeeMethod: 'split', lifestyleFactor: 1.3, cycleDays: 4, cycleStart: '2026-12-18' };
+    const plan: WorkoutDay[] = [0, 2].map((d) => ({ id: 'd' + d, dayOfWeek: d, isRest: false, name: 'x', muscleGroups: [], exercises: [], cardio: [], resistanceMin: 60, estimatedKcal: 400 }));
+    const c = bodyComposition(sp, { weightKg: 90, bodyFat: 25 });
+    const em = energyModel(sp, c, plan);
+    expect(em.perDay).toHaveLength(4);
+    expect(em.weeklyAvgTdee).toBeCloseTo(em.restDayTdee + 200); // 2 of 4 days × 400
+    const t = computeTargets(sp, c, em);
+    expect(targetForDate(t, em, '2026-12-18').isTraining).toBe(true);
+    expect(targetForDate(t, em, '2026-12-19').isTraining).toBe(false);
+    expect(targetForDate(t, em, '2026-12-24').isTraining).toBe(true); // day 3 of the 2nd cycle
+  });
+});
+
+import { navyBodyFat } from '../calc';
+describe('Navy body-fat estimate', () => {
+  it('male: 178 cm, waist 92, neck 39 ≈ 20%', () => {
+    const v = navyBodyFat('male', 178, 92, 39)!;
+    expect(v).toBeGreaterThan(18); expect(v).toBeLessThan(22);
+  });
+  it('female needs hip; 165 cm, waist 75, hip 100, neck 33 ≈ 29%', () => {
+    expect(navyBodyFat('female', 165, 75, 33)).toBeNull();
+    const v = navyBodyFat('female', 165, 75, 33, 100)!;
+    expect(v).toBeGreaterThan(25); expect(v).toBeLessThan(33);
+  });
+});

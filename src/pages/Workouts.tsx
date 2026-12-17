@@ -3,12 +3,11 @@ import { Plus, Pencil, Trash2, Copy, Calculator, Moon, Dumbbell, CheckCircle2 } 
 import { Card, PageHeader, Tabs, Modal, Field, NumInput, Select, Empty, Note, toast } from '../components/ui';
 import { putItem, removeItem, uid, useCollection } from '../lib/db';
 import { useAppModel } from '../lib/model';
-import { CARDIO_TYPES, cardioMet, netExerciseKcal, plannedDayKcal } from '../lib/calc';
-import { addDays, fmt, fmtDate, todayISO, weekStart, parseISO } from '../lib/format';
-import { DAY_NAMES, type WorkoutDay, type WorkoutLog, type ExerciseLog } from '../lib/types';
+import { CARDIO_TYPES, cardioMet, cycleIndex, cycleLength, cycleStartOf, netExerciseKcal, plannedDayKcal } from '../lib/calc';
+import { addDays, fmt, fmtDate, todayISO, weekStart } from '../lib/format';
+import { MAX_CYCLE_DAYS, cycleDayLabel, daysWord, type WorkoutDay, type WorkoutLog, type ExerciseLog } from '../lib/types';
 
 const MUSCLES = ['الصدر', 'الظهر', 'الأكتاف', 'العضلة ذات الرأسين', 'العضلة ثلاثية الرؤوس', 'الساعدان', 'عضلات البطن', 'الأرداف', 'الفخذ الأمامي', 'الفخذ الخلفي', 'السمانة', 'الجسم كاملًا', 'كارديو'];
-const WEEK_ORDER = [6, 0, 1, 2, 3, 4, 5]; // Saturday first
 
 const emptyDay = (dow: number): WorkoutDay => ({ id: `d${dow}`, dayOfWeek: dow, isRest: true, name: '', muscleGroups: [], exercises: [], cardio: [], resistanceMin: 0, estimatedKcal: null });
 
@@ -16,8 +15,8 @@ export default function Workouts() {
   const [tab, setTab] = useState<'plan' | 'log'>('plan');
   return (
     <div className="space-y-5">
-      <PageHeader title="التمارين" subtitle="الجدول الأسبوعي المخطط منفصل عن سجل التمارين المنجزة فعليًا." />
-      <Tabs value={tab} onChange={setTab} tabs={[{ value: 'plan', label: 'الجدول الأسبوعي (المخطط)' }, { value: 'log', label: 'سجل التمارين (المنجز فعليًا)' }]} />
+      <PageHeader title="التمارين" subtitle="جدول الدورة المخطط منفصل عن سجل التمارين المنجزة فعليًا." />
+      <Tabs value={tab} onChange={setTab} tabs={[{ value: 'plan', label: 'جدول الدورة (المخطط)' }, { value: 'log', label: 'سجل التمارين (المنجز فعليًا)' }]} />
       {tab === 'plan' ? <PlanTab /> : <LogTab />}
     </div>
   );
@@ -37,21 +36,42 @@ function MuscleChips({ value, onChange }: { value: string[]; onChange: (v: strin
 function PlanTab() {
   const model = useAppModel();
   const [editing, setEditing] = useState<WorkoutDay | null>(null);
-  const days = WEEK_ORDER.map((dow) => model.plan.find((d) => d.dayOfWeek === dow) ?? emptyDay(dow));
+  const n = cycleLength(model.profile);
+  const start = cycleStartOf(model.profile);
+  const today = todayISO();
+  const todayIdx = cycleIndex(start, n, today);
+  const days = Array.from({ length: n }, (_, i) => model.plan.find((d) => d.dayOfWeek === i) ?? emptyDay(i));
   const weight = model.latest?.weightKg ?? 70;
   const training = days.filter((d) => !d.isRest).length;
 
+  const saveCycle = async (cycleDays: number, todayIndex: number) => {
+    // "اليوم الأول" is the date that makes today fall on the chosen cycle day.
+    await putItem('profile', { ...model.profile, cycleDays, cycleStart: addDays(today, -todayIndex) });
+    toast('تم حفظ إعدادات الدورة');
+  };
+
   return (
     <>
-      <div className="mb-4 flex flex-wrap gap-2 text-sm">
-        <span className="chip">أيام التدريب: <span className="ltr-num">{training}</span></span>
-        <span className="chip">أيام الراحة: <span className="ltr-num">{7 - training}</span></span>
-      </div>
+      <Card title="دورة التمارين" className="mb-4">
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="عدد أيام الدورة" hint="بعد آخر يوم تعود الدورة إلى اليوم الأول تلقائيًا.">
+            <Select value={n} onChange={(v) => saveCycle(v, Math.min(todayIdx, v - 1))} options={Array.from({ length: MAX_CYCLE_DAYS }, (_, i) => ({ value: i + 1, label: daysWord(i + 1) }))} />
+          </Field>
+          <Field label="اليوم الحالي في الدورة" hint="اختر أي يوم من الدورة هو اليوم، فتُحسب الأيام التالية تلقائيًا.">
+            <Select value={todayIdx} onChange={(v) => saveCycle(n, v)} options={Array.from({ length: n }, (_, i) => ({ value: i, label: cycleDayLabel(i) }))} />
+          </Field>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2 text-sm">
+          <span className="chip">أيام التدريب: <span className="ltr-num">{training}</span></span>
+          <span className="chip">أيام الراحة: <span className="ltr-num">{n - training}</span></span>
+          <span className="chip !bg-brand-50 !text-brand-700 dark:!bg-brand-900/30 dark:!text-brand-300">اليوم الحالي: {cycleDayLabel(todayIdx)}</span>
+        </div>
+      </Card>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
         {days.map((d) => (
-          <div key={d.dayOfWeek} className={`card !p-4 ${d.isRest ? 'opacity-80' : ''}`}>
+          <div key={d.dayOfWeek} className={`card !p-4 ${d.isRest ? 'opacity-80' : ''} ${d.dayOfWeek === todayIdx ? 'ring-2 ring-brand-400' : ''}`}>
             <div className="mb-2 flex items-center justify-between">
-              <div className="flex items-center gap-2 font-bold">{d.isRest ? <Moon size={16} className="text-slate-400" /> : <Dumbbell size={16} className="text-brand-600" />}{DAY_NAMES[d.dayOfWeek]}</div>
+              <div className="flex items-center gap-2 font-bold">{d.isRest ? <Moon size={16} className="text-slate-400" /> : <Dumbbell size={16} className="text-brand-600" />}{cycleDayLabel(d.dayOfWeek)}{d.dayOfWeek === todayIdx && <span className="chip !py-0 text-[10px]">اليوم</span>}</div>
               <button className="btn-ghost btn-sm" onClick={() => setEditing({ ...d })}><Pencil size={14} />تعديل</button>
             </div>
             {d.isRest ? <p className="text-sm muted">يوم راحة</p> : (
@@ -78,7 +98,7 @@ function PlanModal({ day, onClose, weight }: { day: WorkoutDay; onClose: () => v
   const set = (p: Partial<WorkoutDay>) => setD((x) => ({ ...x, ...p }));
   const save = async () => { await putItem('plan', d); toast('تم حفظ الجدول'); onClose(); };
   return (
-    <Modal open onClose={onClose} title={`جدول يوم ${DAY_NAMES[d.dayOfWeek]}`} wide>
+    <Modal open onClose={onClose} title={`جدول ${cycleDayLabel(d.dayOfWeek)}`} wide>
       <div className="space-y-4">
         <div className="flex gap-2">
           <button className={!d.isRest ? 'btn-primary' : 'btn-secondary'} onClick={() => set({ isRest: false })}><Dumbbell size={16} />يوم تدريب</button>
@@ -139,10 +159,12 @@ function LogTab() {
   const sorted = useMemo(() => [...(logs || [])].sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt), [logs]);
   const ws = weekStart(today);
   const thisWeek = sorted.filter((l) => l.date >= ws && l.date <= addDays(ws, 6));
-  const plannedThisWeek = model.plan.filter((d) => !d.isRest).length;
+  const cStart = cycleStartOf(model.profile), cLen = cycleLength(model.profile);
+  const isPlannedTraining = (date: string) => { const d = model.plan.find((x) => x.dayOfWeek === cycleIndex(cStart, cLen, date)); return !!d && !d.isRest; };
+  const plannedThisWeek = Array.from({ length: 7 }, (_, i) => addDays(ws, i)).filter(isPlannedTraining).length;
 
   const newLog = (date = today): WorkoutLog => {
-    const plan = model.plan.find((d) => d.dayOfWeek === parseISO(date).getDay());
+    const plan = model.plan.find((d) => d.dayOfWeek === cycleIndex(cycleStartOf(model.profile), cycleLength(model.profile), date));
     return {
       id: '', date, cardioType: 'مشي سريع', name: plan && !plan.isRest ? plan.name : '', muscleGroups: plan?.muscleGroups ?? [], resistanceMin: plan?.resistanceMin ?? 0, cardioMin: 0, createdAt: Date.now(),
       exercises: (plan?.exercises ?? []).map((e) => ({ name: e.name, sets: Array.from({ length: e.sets || 3 }, () => ({ reps: null, weightKg: e.weightKg ?? null })) })),
@@ -163,7 +185,7 @@ function LogTab() {
             <Card key={l.id}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <div className="font-bold">{l.name || 'تمرين'} <span className="text-xs font-normal muted">· {fmtDate(l.date)}</span></div>
+                  <div className="font-bold">{l.name || 'تمرين'} <span className="text-xs font-normal muted">· {fmtDate(l.date)} · {cycleDayLabel(cycleIndex(cStart, cLen, l.date))}</span></div>
                   {l.muscleGroups.length > 0 && <div className="mt-1 flex flex-wrap gap-1">{l.muscleGroups.map((m) => <span key={m} className="chip">{m}</span>)}</div>}
                 </div>
                 <div className="flex">
@@ -207,7 +229,7 @@ function LogModal({ log, onClose, weight, met, onDateChange }: { log: WorkoutLog
     <Modal open onClose={onClose} title={log.id ? 'تعديل التمرين' : 'تسجيل تمرين منجز'} wide>
       <div className="space-y-4">
         <div className="grid gap-3 sm:grid-cols-3">
-          <Field label="التاريخ" hint={!log.id ? 'تغيير التاريخ يملأ التمارين من جدول ذلك اليوم.' : undefined}><input type="date" className="input" value={l.date} onChange={(e) => (log.id ? set({ date: e.target.value }) : onDateChange(e.target.value))} /></Field>
+          <Field label="التاريخ" hint={!log.id ? 'تغيير التاريخ يملأ التمارين من يوم الدورة المقابل له.' : undefined}><input type="date" className="input" value={l.date} onChange={(e) => (log.id ? set({ date: e.target.value }) : onDateChange(e.target.value))} /></Field>
           <Field label="اسم الجلسة"><input className="input" value={l.name} onChange={(e) => set({ name: e.target.value })} /></Field>
           <Field label="مدة المقاومة"><NumInput value={l.resistanceMin} onChange={(v) => set({ resistanceMin: v ?? 0 })} suffix="دقيقة" /></Field>
         </div>

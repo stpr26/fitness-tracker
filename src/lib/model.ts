@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useCollection, useItem } from './db';
-import { bodyComposition, computeTargets, energyModel } from './calc';
+import { bodyComposition, computeTargets, cycleLength, energyModel } from './calc';
 import { DEFAULT_PROFILE, type Measurement, type Profile, type WorkoutDay } from './types';
 
 export function useAppModel() {
@@ -16,7 +16,8 @@ export function useAppModel() {
     const latest = sorted[sorted.length - 1];
     // Use the most recent body-fat reading even if the latest weigh-in has none.
     const latestBf = [...sorted].reverse().find((m) => m.bodyFat != null)?.bodyFat ?? null;
-    const plan: WorkoutDay[] = (planRaw || []).slice().sort((a, b) => a.dayOfWeek - b.dayOfWeek);
+    const n = cycleLength(profile);
+    const plan: WorkoutDay[] = (planRaw || []).filter((d) => d.dayOfWeek < n).sort((a, b) => a.dayOfWeek - b.dayOfWeek);
     if (!latest) return { loading, hasProfile, profile, measurements: sorted, latest: undefined, plan, comp: null, em: null, targets: null, latestBf };
     const comp = bodyComposition(profile, { weightKg: latest.weightKg, bodyFat: latest.bodyFat ?? latestBf });
     const em = energyModel(profile, comp, plan);

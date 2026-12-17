@@ -6,7 +6,7 @@ import { putItem } from '../lib/db';
 import { useAppModel } from '../lib/model';
 import { ACTIVITY_LEVELS, LIFESTYLE_LEVELS, bodyComposition, computeTargets, energyModel, type MacroTargets } from '../lib/calc';
 import { fmt, fmtSigned } from '../lib/format';
-import { DAY_NAMES, type Profile } from '../lib/types';
+import { cycleDayLabel, type Profile } from '../lib/types';
 import { GoalRateFields } from './Profile';
 
 function MacroBlock({ title, t, maintenance }: { title: string; t: MacroTargets; maintenance: number }) {
@@ -123,13 +123,13 @@ export default function TargetsPage() {
           )}
 
           {draft.tdeeMethod === 'split' && (
-            <Card title="الإنفاق المخطط حسب أيام الأسبوع">
+            <Card title="الإنفاق المخطط حسب أيام دورة التمارين">
               {!model.plan.length ? <Empty>لم تُنشئ جدول تمارين بعد. <Link to="/workouts" className="font-bold text-brand-600 underline">أنشئ الجدول</Link> لاحتساب أيام التدريب.</Empty> : (
                 <div className="overflow-x-auto">
                   <table className="table">
                     <thead><tr><th>اليوم</th><th>النوع</th><th>سعرات التمرين المخططة (صافية)</th><th>الإنفاق التقديري</th></tr></thead>
                     <tbody>{em.perDay.map((d) => (
-                      <tr key={d.dayOfWeek}><td>{DAY_NAMES[d.dayOfWeek]}</td><td>{d.isTraining ? <span className="chip !bg-brand-50 !text-brand-700">تدريب</span> : <span className="chip">راحة</span>}</td><td className="ltr-num">{fmt(d.exerciseKcal, -1)}</td><td className="ltr-num font-semibold">{fmt(Math.round(d.tdee / 10) * 10)}</td></tr>
+                      <tr key={d.dayOfWeek}><td>{cycleDayLabel(d.dayOfWeek)}</td><td>{d.isTraining ? <span className="chip !bg-brand-50 !text-brand-700">تدريب</span> : <span className="chip">راحة</span>}</td><td className="ltr-num">{fmt(d.exerciseKcal, -1)}</td><td className="ltr-num font-semibold">{fmt(Math.round(d.tdee / 10) * 10)}</td></tr>
                     ))}</tbody>
                   </table>
                 </div>

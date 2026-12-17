@@ -5,7 +5,8 @@ import { putItem, removeItem, uid } from '../lib/db';
 import { useAppModel } from '../lib/model';
 import { ACTIVITY_LEVELS, bmiCategory, bodyComposition } from '../lib/calc';
 import { fmt, fmtDate, fmtSigned, todayISO } from '../lib/format';
-import type { Measurement, Profile } from '../lib/types';
+import { TAPE_FIELDS, type Measurement, type Profile } from '../lib/types';
+import { MeasurementUpdate } from '../components/MeasurementUpdate';
 
 export function GoalRateFields({ draft, set }: { draft: Profile; set: (p: Partial<Profile>) => void }) {
   return (
@@ -45,7 +46,9 @@ export default function ProfilePage() {
     <div className="space-y-5">
       <PageHeader title="الملف الشخصي والقياسات" subtitle="بياناتك الأساسية وسجل قياسات الجسم. تُحفظ القياسات السابقة كاملةً لمتابعة التقدم." />
 
-      {!model.hasProfile && !model.loading && <Note>ابدأ بإدخال بياناتك الأساسية ثم أضف أول قياس للوزن ونسبة الدهون. بعدها ستُحسب احتياجاتك اليومية تلقائيًا.</Note>}
+      {!model.hasProfile && !model.loading && <Note>ابدأ بإدخال بياناتك الأساسية واحفظها، ثم أدخل أول قياس للوزن ونسبة الدهون في «تحديث القياسات». بعدها ستُحسب احتياجاتك اليومية تلقائيًا.</Note>}
+
+      {model.hasProfile && <div id="update"><MeasurementUpdate model={model} /></div>}
 
       <div className="grid gap-5 lg:grid-cols-5">
         <Card title="البيانات الأساسية" className="lg:col-span-3" actions={<button className="btn-primary" onClick={save} disabled={!dirty && model.hasProfile}><Save size={16} />حفظ</button>}>
@@ -91,6 +94,8 @@ export default function ProfilePage() {
         </Card>
       </div>
 
+      {!model.hasProfile && !model.loading && <div id="update"><MeasurementUpdate model={model} /></div>}
+
       <MeasurementsSection measurements={model.measurements} onEdit={setEditing} />
       <MeasurementModal open={!!editing} initial={editing} onClose={() => setEditing(null)} />
     </div>
@@ -100,11 +105,11 @@ export default function ProfilePage() {
 function MeasurementsSection({ measurements, onEdit }: { measurements: Measurement[]; onEdit: (m: Measurement) => void }) {
   const list = [...measurements].reverse();
   return (
-    <Card title="سجل القياسات" icon={<Scale size={18} />} actions={<button className="btn-primary" onClick={() => onEdit({ id: '', date: todayISO(), weightKg: measurements[measurements.length - 1]?.weightKg ?? 0 })}><Plus size={16} />قياس جديد</button>}>
+    <Card title="سجل القياسات" icon={<Scale size={18} />} actions={<button className="btn-secondary" onClick={() => onEdit({ id: '', date: todayISO(), weightKg: measurements[measurements.length - 1]?.weightKg ?? 0 })}><Plus size={16} />إضافة قياس سابق</button>}>
       {!list.length ? <Empty>لا توجد قياسات بعد. أضف أول قياس للوزن.</Empty> : (
         <div className="overflow-x-auto">
           <table className="table">
-            <thead><tr><th>التاريخ</th><th>الوزن (كغ)</th><th>نسبة الدهون (%)</th><th>الكتلة الدهنية (كغ)</th><th>محيط الخصر (سم)</th><th>التغير</th><th>ملاحظات</th><th></th></tr></thead>
+            <thead><tr><th>التاريخ</th><th>الوزن (كغ)</th><th>نسبة الدهون (%)</th><th>الكتلة الدهنية (كغ)</th><th>محيط الخصر (سم)</th><th>قياسات أخرى (سم)</th><th>التغير</th><th>ملاحظات</th><th></th></tr></thead>
             <tbody>
               {list.map((m, i) => {
                 const prev = list[i + 1];
@@ -116,6 +121,7 @@ function MeasurementsSection({ measurements, onEdit }: { measurements: Measureme
                     <td className="ltr-num">{m.bodyFat != null ? fmt(m.bodyFat, 1) : '—'}</td>
                     <td className="ltr-num">{m.bodyFat != null ? fmt((m.weightKg * m.bodyFat) / 100, 1) : '—'}</td>
                     <td className="ltr-num">{m.waistCm != null ? fmt(m.waistCm, 1) : '—'}</td>
+                    <td className="whitespace-nowrap text-xs muted">{TAPE_FIELDS.filter((t) => t.key !== 'waistCm' && m[t.key] != null).map((t) => `${t.label.replace('محيط ', '')} ${fmt(m[t.key], 1)}`).join('، ') || '—'}</td>
                     <td className={`ltr-num ${diff == null ? '' : diff < 0 ? 'text-emerald-600' : diff > 0 ? 'text-amber-600' : ''}`}>{diff == null ? '—' : fmtSigned(diff, 1)}</td>
                     <td className="max-w-[200px] truncate text-xs muted">{m.notes}</td>
                     <td className="whitespace-nowrap">
@@ -145,12 +151,12 @@ function MeasurementModal({ open, initial, onClose }: { open: boolean; initial: 
     onClose();
   };
   return (
-    <Modal open={open} onClose={onClose} title={m.id ? 'تعديل القياس' : 'قياس جديد'}>
+    <Modal open={open} onClose={onClose} title={m.id ? 'تعديل القياس' : 'إضافة قياس سابق'}>
       <div className="grid gap-3 sm:grid-cols-2">
         <Field label="التاريخ"><input type="date" className="input" value={m.date} onChange={(e) => setM({ ...m, date: e.target.value })} /></Field>
         <Field label="الوزن الحالي"><NumInput value={m.weightKg || null} onChange={(v) => setM({ ...m, weightKg: v ?? 0 })} suffix="كغ" autoFocus /></Field>
         <Field label="نسبة الدهون في الجسم (اختياري)"><NumInput value={m.bodyFat} onChange={(v) => setM({ ...m, bodyFat: v })} suffix="%" /></Field>
-        <Field label="محيط الخصر (اختياري)"><NumInput value={m.waistCm} onChange={(v) => setM({ ...m, waistCm: v })} suffix="سم" /></Field>
+        {TAPE_FIELDS.map((t) => <Field key={t.key} label={`${t.label} (اختياري)`}><NumInput value={m[t.key]} onChange={(v) => setM({ ...m, [t.key]: v })} suffix="سم" /></Field>)}
         <Field label="ملاحظات" className="sm:col-span-2"><input className="input" value={m.notes ?? ''} onChange={(e) => setM({ ...m, notes: e.target.value })} placeholder="مثال: قياس صباحي بعد الاستيقاظ" /></Field>
       </div>
       <p className="mt-3 text-xs muted">للحصول على قراءات قابلة للمقارنة: قِس وزنك في الصباح بعد دخول الحمام وقبل الأكل، وبالجهاز نفسه.</p>

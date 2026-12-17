@@ -6,8 +6,9 @@ import { useRange } from '../lib/db';
 import { dayExpenditure, sumNutrients, targetForDate } from '../lib/calc';
 import { interpretDay, interpretWeek } from '../lib/insights';
 import { useDailySeries, weightTrendPerWeek } from '../lib/series';
-import { addDays, fmt, fmtDate, fmtSigned, todayISO } from '../lib/format';
-import { DAY_NAMES } from '../lib/types';
+import { addDays, daysBetween, fmt, fmtDate, fmtSigned, todayISO } from '../lib/format';
+import { cycleDayLabel, daysWord } from '../lib/types';
+import { cycleIndex } from '../lib/calc';
 
 export default function Dashboard() {
   const model = useAppModel();
@@ -28,7 +29,7 @@ export default function Dashboard() {
             {[
               ['/profile', 'أدخل بياناتك الأساسية (العمر، الطول، الجنس) ونسبة الدهون المستهدفة، ثم أضف أول قياس للوزن ونسبة الدهون.', !!model.hasProfile && !!model.latest],
               ['/targets', 'راجع احتياجاتك اليومية من السعرات والبروتين والكربوهيدرات والدهون.', false],
-              ['/workouts', 'أنشئ جدول تمارينك الأسبوعي (اختياري).', model.plan.length > 0],
+              ['/workouts', 'أنشئ جدول دورة تمارينك: اليوم الأول، الثاني… (اختياري).', model.plan.length > 0],
               ['/products', 'أضف منتجاتك الغذائية المعتادة أو امسح ملصقاتها.', false],
             ].map(([to, text, done], i) => (
               <li key={i} className="flex items-start gap-3">
@@ -50,7 +51,7 @@ export default function Dashboard() {
   const ex = dayExpenditure(profile, em!, energy?.[0], logs || []);
   const logged = (foods?.length ?? 0) > 0;
   const balance = tot.kcal - ex.expenditure;
-  const dow = new Date().getDay();
+  const dow = cycleIndex(em!.cycleStart, em!.cycleDays, today);
   const planned = model.plan.find((d) => d.dayOfWeek === dow);
   const isTraining = !!planned && !planned.isRest;
   const done = (logs?.length ?? 0) > 0;
@@ -60,8 +61,12 @@ export default function Dashboard() {
       <PageHeader title={`لوحة التحكم${profile.name ? ` — ${profile.name}` : ''}`} subtitle={fmtDate(today)} actions={<>
         <Link to="/food" className="btn-primary"><UtensilsCrossed size={16} />تسجيل وجبة</Link>
         <Link to="/scanner" className="btn-secondary"><ScanLine size={16} />مسح ملصق</Link>
-        <Link to="/profile" className="btn-secondary"><Scale size={16} />قياس جديد</Link>
+        <Link to="/profile" className="btn-secondary"><Scale size={16} />تحديث القياسات</Link>
       </>} />
+
+      {daysBetween(model.latest.date, today) >= 7 && (
+        <Note>مرّ {fmt(daysBetween(model.latest.date, today))} يومًا على آخر قياس. <Link to="/profile" className="font-bold underline">حدّث قياساتك</Link> ليُعاد حساب احتياجاتك بدقة.</Note>
+      )}
 
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="الوزن الحالي" value={fmt(comp!.weight, 1)} unit="كغ" hint={`آخر قياس: ${fmtDate(model.latest.date)}`} />
@@ -88,7 +93,7 @@ export default function Dashboard() {
             {isTraining ? <Dumbbell className="text-brand-600" /> : <Moon className="text-slate-400" />}
             <div>
               <div className="font-bold">{isTraining ? `يوم تدريب: ${planned!.name || 'جلسة'}` : planned ? 'يوم راحة' : 'لا يوجد جدول لهذا اليوم'}</div>
-              <div className="text-xs muted">{DAY_NAMES[dow]}{isTraining && planned!.muscleGroups.length ? ` · ${planned!.muscleGroups.join('، ')}` : ''}</div>
+              <div className="text-xs muted">{cycleDayLabel(dow)} من دورة مدتها {daysWord(em!.cycleDays)}{isTraining && planned!.muscleGroups.length ? ` · ${planned!.muscleGroups.join('، ')}` : ''}</div>
             </div>
           </div>
           <div className="mt-4 rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800/50">

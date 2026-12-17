@@ -31,6 +31,16 @@ export const CARDIO_TYPES: { value: string; met: number }[] = [
 ];
 
 export const round = (n: number, step = 1) => Math.round(n / step) * step;
+
+/** A Saturday, used as "اليوم الأول" until the user picks a start date (keeps a 7-day cycle aligned with Sat–Fri weeks). */
+export const CYCLE_EPOCH = '2026-01-03';
+export const cycleLength = (p: Pick<Profile, 'cycleDays'>) => Math.min(14, Math.max(1, Math.round(p.cycleDays || 7)));
+export const cycleStartOf = (p: Pick<Profile, 'cycleStart'>) => (p.cycleStart && /^\d{4}-\d{2}-\d{2}$/.test(p.cycleStart) ? p.cycleStart : CYCLE_EPOCH);
+/** 0-based position of `date` in the training cycle. */
+export function cycleIndex(start: string, n: number, date: string) {
+  const d = Math.round((Date.parse(date + 'T12:00:00Z') - Date.parse(start + 'T12:00:00Z')) / 86400000);
+  return ((d % n) + n) % n;
+}
 export const clamp = (n: number, a: number, b: number) => Math.min(b, Math.max(a, n));
 
 export function bmi(weightKg: number, heightCm: number) {
@@ -48,6 +58,24 @@ export function bmiCategory(v: number) {
 /** Boer (1984) lean body mass estimate from height/weight only — independent of body-fat %. */
 export function lbmBoer(weightKg: number, heightCm: number, sex: Profile['sex']) {
   return sex === 'male' ? 0.407 * weightKg + 0.267 * heightCm - 19.2 : 0.252 * weightKg + 0.473 * heightCm - 48.3;
+}
+
+/**
+ * U.S. Navy circumference method (Hodgdon & Beckett), metric form. Returns body-fat %
+ * or null when the needed measurements are missing/invalid. Typical error ≈ ±3–4 %.
+ * Men: waist + neck. Women: waist + hip + neck.
+ */
+export function navyBodyFat(sex: Profile['sex'], heightCm: number, waistCm?: number | null, neckCm?: number | null, hipCm?: number | null): number | null {
+  if (!heightCm || !waistCm || !neckCm) return null;
+  let bf: number;
+  if (sex === 'male') {
+    if (waistCm - neckCm <= 0) return null;
+    bf = 495 / (1.0324 - 0.19077 * Math.log10(waistCm - neckCm) + 0.15456 * Math.log10(heightCm)) - 450;
+  } else {
+    if (!hipCm || waistCm + hipCm - neckCm <= 0) return null;
+    bf = 495 / (1.29579 - 0.35004 * Math.log10(waistCm + hipCm - neckCm) + 0.221 * Math.log10(heightCm)) - 450;
+  }
+  return bf > 2 && bf < 70 ? bf : null;
 }
 
 export interface BodyComp {
@@ -113,8 +141,10 @@ export interface EnergyModel {
   restDayTdee: number;
   trainingDayTdee: number; // average over planned training days
   weeklyAvgTdee: number;
-  trainingDaysPerWeek: number;
-  perDay: { dayOfWeek: number; isTraining: boolean; tdee: number; exerciseKcal: number }[];
+  trainingDaysPerWeek: number; // training days per cycle
+  cycleDays: number;
+  cycleStart: string;
+  perDay: { dayOfWeek: number; isTraining: boolean; tdee: number; exerciseKcal: number }[]; // one entry per cycle day
 }
 
 export function energyModel(p: Profile, comp: BodyComp, plan: WorkoutDay[]): EnergyModel {
@@ -125,7 +155,8 @@ export function energyModel(p: Profile, comp: BodyComp, plan: WorkoutDay[]): Ene
   if (p.bmrMethod === 'katch' && katch != null) { bmr = katch; bmrUsed = 'معادلة كاتش–مكاردل (تعتمد على الكتلة الخالية من الدهون)'; }
   if (p.bmrMethod === 'average' && katch != null) { bmr = (mif + katch) / 2; bmrUsed = 'متوسط معادلتي ميفلين–سانت جيور وكاتش–مكاردل'; }
 
-  const perDay = Array.from({ length: 7 }, (_, dow) => {
+  const n = cycleLength(p);
+  const perDay = Array.from({ length: n }, (_, dow) => {
     const d = plan.find((x) => x.dayOfWeek === dow);
     const isTraining = !!d && !d.isRest;
     if (p.tdeeMethod === 'factor') return { dayOfWeek: dow, isTraining, tdee: bmr * p.activityFactor, exerciseKcal: 0 };
@@ -134,11 +165,11 @@ export function energyModel(p: Profile, comp: BodyComp, plan: WorkoutDay[]): Ene
   });
   const training = perDay.filter((d) => d.isTraining);
   const rest = perDay.filter((d) => !d.isTraining);
-  const avg = perDay.reduce((s, d) => s + d.tdee, 0) / 7;
+  const avg = perDay.reduce((s, d) => s + d.tdee, 0) / n;
   const restDayTdee = p.tdeeMethod === 'factor' ? bmr * p.activityFactor : bmr * p.lifestyleFactor;
   const trainingDayTdee = training.length ? training.reduce((s, d) => s + d.tdee, 0) / training.length : restDayTdee;
   void rest;
-  return { bmr, bmrMifflin: mif, bmrKatch: katch, bmrUsed, method: p.tdeeMethod, restDayTdee, trainingDayTdee, weeklyAvgTdee: avg, trainingDaysPerWeek: training.length, perDay };
+  return { bmr, bmrMifflin: mif, bmrKatch: katch, bmrUsed, method: p.tdeeMethod, restDayTdee, trainingDayTdee, weeklyAvgTdee: avg, trainingDaysPerWeek: training.length, cycleDays: n, cycleStart: cycleStartOf(p), perDay };
 }
 
 export interface MacroTargets {
@@ -178,7 +209,7 @@ function macrosFor(kcal: number, p: Profile, comp: BodyComp): MacroTargets {
 export function computeTargets(p: Profile, comp: BodyComp, em: EnergyModel): Targets {
   const adj = dailyAdjustment(p);
   const warnings: string[] = [];
-  const separateDays = p.tdeeMethod === 'split' && em.trainingDaysPerWeek > 0 && em.trainingDaysPerWeek < 7;
+  const separateDays = p.tdeeMethod === 'split' && em.trainingDaysPerWeek > 0 && em.trainingDaysPerWeek < em.cycleDays;
   const rest = macrosFor(em.restDayTdee + adj, p, comp);
   const training = macrosFor(em.trainingDayTdee + adj, p, comp);
   const avg = macrosFor(em.weeklyAvgTdee + adj, p, comp);
@@ -198,8 +229,8 @@ export function computeTargets(p: Profile, comp: BodyComp, em: EnergyModel): Tar
 
 /** Target for a specific date based on the planned schedule. */
 export function targetForDate(t: Targets, em: EnergyModel, date: string): MacroTargets & { isTraining: boolean } {
-  const dow = new Date(date + 'T12:00:00').getDay();
-  const isTraining = em.perDay[dow]?.isTraining ?? false;
+  const idx = cycleIndex(em.cycleStart, em.cycleDays, date);
+  const isTraining = em.perDay[idx]?.isTraining ?? false;
   if (!t.separateDays) return { ...t.avg, isTraining };
   return { ...(isTraining ? t.training : t.rest), isTraining };
 }
