@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Users, Database, RefreshCw, Search, Trash2, Plus, Pencil, Download, ShieldCheck, CopyPlus, Globe2 } from 'lucide-react';
+import { Users, Database, RefreshCw, Search, Trash2, Plus, Pencil, Download, ShieldCheck, CopyPlus, Globe2, FileUp } from 'lucide-react';
+import { FoodImport } from '../components/FoodImport';
 import { Card, PageHeader, Stat, Tabs, Empty, Note, Modal, toast } from '../components/ui';
 import { ProductForm, draftFromProduct } from '../components/ProductForm';
 import { NutrientLine, searchProducts } from '../components/FoodPicker';
@@ -156,6 +157,7 @@ function CatalogTab() {
   const [cat, setCat] = useState('');
   const [editing, setEditing] = useState<Product | 'new' | null>(null);
   const [copying, setCopying] = useState(false);
+  const [importing, setImporting] = useState(false);
   const list = useMemo(() => searchProducts(catalog || [], q).filter((p) => !cat || p.category === cat).sort((a, b) => productName(a).localeCompare(productName(b), 'ar')), [catalog, q, cat]);
 
   useEffect(() => { refreshCatalog(); }, []);
@@ -178,6 +180,7 @@ function CatalogTab() {
         يمكنك إضافة وجبات كاملة (مثل «شاورما دجاج — سندويشة») بإدخال قيم الحصة الواحدة واختيار «حصة واحدة».
       </Note>
       <Card title={`قاعدة بيانات الموقع (${fmt(catalog?.length ?? 0)} صنفًا)`} icon={<Database size={18} />} actions={<>
+        <button className="btn-secondary btn-sm" onClick={() => setImporting(true)}><FileUp size={14} />رفع ملف قاعدة بيانات</button>
         <button className="btn-secondary btn-sm" onClick={importRefs}><Download size={14} />استيراد الأطعمة العامة المرجعية</button>
         <button className="btn-secondary btn-sm" onClick={() => setCopying(true)}><CopyPlus size={14} />نسخ من منتجاتي</button>
         <button className="btn-primary btn-sm" onClick={() => setEditing('new')}><Plus size={14} />صنف أو وجبة جديدة</button>
@@ -209,6 +212,7 @@ function CatalogTab() {
           </ul>
         )}
       </Card>
+      {importing && <FoodImport existing={catalog || []} onClose={() => setImporting(false)} />}
 
       <Modal open={!!editing} onClose={() => setEditing(null)} title={editing === 'new' ? 'صنف جديد في قاعدة الموقع' : 'تعديل صنف في قاعدة الموقع'} wide>
         {editing && (

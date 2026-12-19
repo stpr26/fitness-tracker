@@ -144,6 +144,19 @@ In **Project Settings → API** (or **API Keys**):
 
 All admin functions are `security definer` and check `public.is_admin()` first; they were tested on PostgreSQL 16 with RLS for admin, normal user and anonymous roles.
 
+### 6.9 Importing a food database file (admin)
+
+In **Admin → Site database → Upload database file** the admin can load many foods at once:
+
+- Formats: Excel `.xlsx`, CSV/TSV (including Open Food Facts exports), JSON (including this app's backup file).
+- Columns are matched automatically from Arabic or English headers (for example `الاسم بالعربية`, `السعرات`, `البروتين`, `product_name_ar`, `energy-kcal_100g`, `proteins_100g`, `sodium_100g`). Every match can be changed before uploading.
+- Options: values per 100 g, per 100 ml or per serving (converted to per 100), sodium unit (mg or g), default category, a source note, "only rows with an Arabic name", and skip or update existing items.
+- Each row is validated (name present, energy and macros present, macros not above 100 g, saturated fat ≤ fat). Rejected rows are listed with the reason. kJ is converted to kcal and salt to sodium when needed.
+- Items with a barcode get the id `bc-<barcode>`; others get a stable id from name + brand, so uploading the same file again does not create duplicates.
+- A ready template (`قالب-قاعدة-الأغذية.csv`) can be downloaded from the dialog and filled in Excel.
+
+Licences: Open Food Facts data is under the ODbL (credit "Open Food Facts" and share changes to the data under the same licence). USDA FoodData Central is public domain. Check the terms of any other source before uploading it.
+
 ### 6.7 Security summary
 - RLS policies: `select/insert/update/delete … using (auth.uid() = user_id)`, so each user can only see and change their own rows.
 - The `anon` role has no table access at all.
@@ -163,6 +176,16 @@ Processing pipeline (`src/lib/ocr.ts`, `src/lib/ocrParse.ts`):
 4. The review form marks values as **missing** (not found) or **uncertain** (low line confidence, ambiguous column, or derived). Validation blocks impossible values (macros above the reference weight, saturated fat above total fat, a missing required field) and warns when label energy disagrees with 4/4/9 × macros.
 
 **Limitations.** Accuracy depends on the photo. Glossy or curved packaging, tiny print, decorative fonts and low light all reduce it. Arabic recognition is generally weaker than English. If a label has both languages, the English part is often read more reliably. Product names are only *suggested* and are never filled in automatically.
+
+### How the local scanner reads a label
+
+1. The photo is rotated and cropped (the user can draw a rectangle around the table) and scaled so the text is a good size for Tesseract.
+2. Illumination correction divides each pixel by the local background brightness (removes shadows and glare gradients); light text on a dark background is detected and inverted.
+3. Several readings are made: corrected grayscale, local (Bradley) black-and-white, automatic page layout, inverted colours when nothing was read, and a zoom on the table found from the first reading when the user did not crop. It stops as soon as a reading is complete and consistent.
+4. Each line is rebuilt from word positions (right-to-left when it contains Arabic), so the columns of Arabic, English and bilingual tables line up the same way.
+5. The parser repairs common misreads ("g" read as "9": `569` → 56, `3.59` → 3.5, sugar larger than carbohydrate, energy not matching macros; a table border read as "1"; kJ/kcal pairs), scores each reading (fields found, energy ≈ 4×protein + 4×carbs + 9×fat, OCR confidence), keeps the best one, fills gaps from the others and marks values that differ between readings as uncertain.
+
+On a test set of 20 degraded label photos (tilt, shadow, glare, blur, dark labels), correct values rose from 60 to 80 out of 128 without cropping (89 with a crop) and wrong values fell from 51 to 23 (Arabic-Indic digit labels excluded: the bundled Tesseract Arabic model reads ٠–٩ poorly; use the cloud option or type them).
 
 ### Optional: Google Cloud Vision
 If local OCR is insufficient for some Arabic packaging:

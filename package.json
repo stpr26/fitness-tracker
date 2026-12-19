@@ -16,15 +16,19 @@
     "dexie": "^4.4.7",
     "dexie-react-hooks": "^1.1.7",
     "lucide-react": "^1.94.0",
+    "papaparse": "^5.7.2",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-router-dom": "^6.30.6",
+    "read-excel-file": "^9.3.29",
     "recharts": "^2.15.4",
-    "tesseract.js": "^5.1.1"
+    "tesseract.js": "^5.1.1",
+    "xlsx": "^0.18.5"
   },
   "devDependencies": {
     "@tesseract.js-data/ara": "^1.0.0",
     "@tesseract.js-data/eng": "^1.0.0",
+    "@types/papaparse": "^5.5.3",
     "@types/react": "^18.3.33",
     "@types/react-dom": "^18.3.7",
     "@vitejs/plugin-react": "^4.7.0",

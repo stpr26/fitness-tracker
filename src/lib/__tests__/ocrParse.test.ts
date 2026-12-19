@@ -40,15 +40,16 @@ Protein 20g`;
 الدهون المشبعة (غ) ٠٫١   ٠٫٢
 الصوديوم (ملغ) ٣٦   ٦١`;
     const r = parseLabel(text);
-    expect(r.fields.kcal?.candidates).toEqual([65, 110]);
-    expect(r.fields.protein?.candidates).toEqual([10.2, 17.3]);
-    expect(r.fields.carbs?.candidates).toEqual([3.6, 6.1]);
-    expect(r.fields.sugar?.candidates).toEqual([3.2, 5.4]);
-    expect(r.fields.fat?.candidates).toEqual([0.4, 0.7]);
-    expect(r.fields.satFat?.candidates).toEqual([0.1, 0.2]);
-    expect(r.fields.sodium?.candidates).toEqual([36, 61]);
+    expect(r.fields.kcal?.candidates).toEqual([110, 65]);
+    expect(r.fields.protein?.candidates).toEqual([17.3, 10.2]);
+    expect(r.fields.carbs?.candidates).toEqual([6.1, 3.6]);
+    expect(r.fields.sugar?.candidates).toEqual([5.4, 3.2]);
+    expect(r.fields.fat?.candidates).toEqual([0.7, 0.4]);
+    expect(r.fields.satFat?.candidates).toEqual([0.2, 0.1]);
+    expect(r.fields.sodium?.candidates).toEqual([61, 36]);
     expect(r.servingSize).toEqual({ value: 170, unit: 'g' });
-    expect(r.basisHints).toEqual(['100g', 'serving']);
+    // columns are in visual left-to-right order: per serving (left), per 100 g (right)
+    expect(r.basisHints).toEqual(['serving', '100g']);
     expect(r.columns).toBe(2);
   });
 
@@ -97,11 +98,11 @@ Salt 0,1 g`;
 describe('OCR artefacts', () => {
   it('ignores misread unit parentheses and £ for غ', () => {
     const r = parseLabel('حجم الحصة: £170\nلكل £100 لكل حصة\nالبروتين )8( 10.2 17.3\nالكربوهيدرات (غ) 3.6 6.1\nالصوديوم (ملغ) 36 61');
-    expect(r.fields.protein?.candidates).toEqual([10.2, 17.3]);
-    expect(r.fields.carbs?.candidates).toEqual([3.6, 6.1]);
-    expect(r.fields.sodium?.candidates).toEqual([36, 61]);
+    expect(r.fields.protein?.candidates).toEqual([17.3, 10.2]);
+    expect(r.fields.carbs?.candidates).toEqual([6.1, 3.6]);
+    expect(r.fields.sodium?.candidates).toEqual([61, 36]);
     expect(r.servingSize?.value).toBe(170);
-    expect(r.basisHints).toEqual(['100g', 'serving']);
+    expect(r.basisHints).toEqual(['serving', '100g']);
   });
   it('keeps numeric parentheticals such as kcal in brackets', () => {
     const r = parseLabel('Energy 1250 kJ (299 kcal)');
