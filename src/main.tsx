@@ -8,9 +8,11 @@ import './index.css';
 import App from './App';
 import { requestPersistentStorage } from './lib/db';
 import { startAutoSync } from './lib/sync';
+import { startCatalogSync } from './lib/catalog';
 
 requestPersistentStorage();
 startAutoSync();
+startCatalogSync();
 
 ReactDOM.createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

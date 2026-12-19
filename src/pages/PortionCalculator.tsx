@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Plus, RotateCcw, Database } from 'lucide-react';
 import { Card, PageHeader, Field, NumInput, Select, Note, Modal, toast } from '../components/ui';
-import { putItem, uid, useCollection } from '../lib/db';
+import { putItem, uid } from '../lib/db';
+import { useProducts } from '../lib/catalog';
 import { fmt, productName, todayISO } from '../lib/format';
 import { searchProducts } from '../components/FoodPicker';
 import { MEALS, type MealType } from '../lib/types';
@@ -119,7 +120,7 @@ export default function PortionCalculator() {
 }
 
 function ProductPicker({ open, onClose, onPick }: { open: boolean; onClose: () => void; onPick: (p: any) => void }) {
-  const products = useCollection('products');
+  const products = useProducts();
   const [q, setQ] = useState('');
   const list = searchProducts(products || [], q).slice(0, 50);
   return (

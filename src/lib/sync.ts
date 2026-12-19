@@ -57,8 +57,9 @@ export interface AuthState {
   ready: boolean; // initial session known
   user: { id: string; email: string } | null;
   recovery: boolean; // opened a password-reset link → must set a new password
+  isAdmin: boolean; // listed in public.admins (see migration 002)
 }
-let auth: AuthState = { configured: false, ready: false, user: null, recovery: false };
+let auth: AuthState = { configured: false, ready: false, user: null, recovery: false, isAdmin: false };
 const authListeners = new Set<(s: AuthState) => void>();
 export const subscribeAuth = (fn: (s: AuthState) => void) => { authListeners.add(fn); fn(auth); return () => { authListeners.delete(fn); }; };
 const setAuth = (p: Partial<AuthState>) => { auth = { ...auth, ...p }; authListeners.forEach((fn) => fn(auth)); };
@@ -174,10 +175,11 @@ export function startAutoSync() {
   c.auth.onAuthStateChange((event, session) => {
     const user = session ? { id: session.user.id, email: session.user.email ?? '' } : null;
     if (user?.id !== currentUserId || !auth.ready) switchDatabase(user ? user.id : null);
-    setAuth({ ready: true, user, recovery: event === 'PASSWORD_RECOVERY' ? true : user ? auth.recovery : false });
+    const sameUser = user?.id === auth.user?.id;
+    setAuth({ ready: true, user, recovery: event === 'PASSWORD_RECOVERY' ? true : user ? auth.recovery : false, isAdmin: user && sameUser ? auth.isAdmin : false });
     setState({ status: user ? 'idle' : 'signedOut', email: user?.email });
     // Never call Supabase from inside this callback (it can dead-lock); defer.
-    if (user) setTimeout(() => { offerLegacyImport(user.id).finally(syncNow); }, 0);
+    if (user) setTimeout(() => { offerLegacyImport(user.id).finally(syncNow); checkAdmin(user.id); }, 0);
   });
   let t: any;
   onLocalWrite(() => { clearTimeout(t); t = setTimeout(syncNow, 3000); });
@@ -212,6 +214,15 @@ async function Dexie_exists(name: string) {
     if (Array.isArray(dbs)) return dbs.some((d: any) => d.name === name);
   } catch { /* ignore */ }
   return true; // unknown → try opening
+}
+
+/** Asks the database whether the signed-in user is an admin (false if migration 002 is not installed). */
+async function checkAdmin(uid: string) {
+  const c = getClient(); if (!c) return;
+  try {
+    const { data, error } = await c.rpc('is_admin');
+    if (auth.user?.id === uid) setAuth({ isAdmin: !error && data === true });
+  } catch { /* keep false */ }
 }
 
 /* ------------------------------------------------------------------ account actions */

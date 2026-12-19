@@ -3,7 +3,7 @@ import { bmi, bmrMifflin, bmrKatch, bodyComposition, computeTargets, energyModel
 import { DEFAULT_PROFILE, type Profile, type WorkoutDay } from '../types';
 import { toNumber, normalizeSearch } from '../format';
 
-const p: Profile = { ...DEFAULT_PROFILE, age: 30, sex: 'male', heightCm: 180, targetBodyFat: 15, goal: 'loss', rateKgPerWeek: 0.5, activityFactor: 1.55 };
+const p: Profile = { ...DEFAULT_PROFILE, tdeeMethod: 'factor', age: 30, sex: 'male', heightCm: 180, targetBodyFat: 15, goal: 'loss', rateKgPerWeek: 0.5, activityFactor: 1.55 };
 
 describe('body composition', () => {
   it('computes BMI', () => expect(bmi(81, 180)).toBeCloseTo(25, 5));
@@ -124,5 +124,40 @@ describe('Navy body-fat estimate', () => {
     expect(navyBodyFat('female', 165, 75, 33)).toBeNull();
     const v = navyBodyFat('female', 165, 75, 33, 100)!;
     expect(v).toBeGreaterThan(25); expect(v).toBeLessThan(33);
+  });
+});
+
+import { resolveDay, targetForDate as tfd, computeTargets as ct, energyModel as emf, bodyComposition as bc, dayExpenditure as de } from '../calc';
+describe('day choice and manual targets', () => {
+  const sp: Profile = { ...DEFAULT_PROFILE, age: 30, sex: 'male', heightCm: 180, tdeeMethod: 'split', lifestyleFactor: 1.3, cycleDays: 4, cycleStart: '2026-12-01' };
+  const plan: WorkoutDay[] = [0, 2].map((d) => ({ id: 'd' + d, dayOfWeek: d, isRest: false, name: 'x', muscleGroups: [], exercises: [], cardio: [], resistanceMin: 60, estimatedKcal: d === 0 ? 300 : 400 }));
+  const c = bc(sp, { weightKg: 90, bodyFat: 25 });
+  const em = emf(sp, c, plan);
+  const t = ct(sp, c, em);
+  it('auto: 2026-12-01 is day 1 (training), 12-02 is rest', () => {
+    expect(resolveDay(em, '2026-12-01').index).toBe(0);
+    expect(tfd(t, em, '2026-12-01').isTraining).toBe(true);
+    expect(tfd(t, em, '2026-12-02').isTraining).toBe(false);
+  });
+  it('choice overrides the automatic day; each training day has its own target', () => {
+    const rest = tfd(t, em, '2026-12-01', 'rest');
+    expect(rest.isTraining).toBe(false);
+    expect(rest.kcal).toBe(t.rest.kcal);
+    const d3 = tfd(t, em, '2026-12-02', 2);
+    expect(d3.isTraining).toBe(true);
+    expect(d3.kcal - tfd(t, em, '2026-12-02', 0).kcal).toBe(100); // 400 vs 300 planned kcal
+  });
+  it('planned session counts toward expenditure when nothing was recorded', () => {
+    const r = de(sp, em, undefined, [], resolveDay(em, '2026-12-03', 2).plannedKcal);
+    expect(r.expenditure).toBeCloseTo(em.bmr * 1.3 + 400);
+  });
+  it('manual calorie target overrides the calculation and re-derives macros', () => {
+    const m = ct({ ...sp, manualTargetKcal: 2000, manualTargetTrainingKcal: 2300 }, c, em);
+    expect(m.manual).toBe(true);
+    expect(m.rest.kcal).toBe(2000);
+    expect(m.training.kcal).toBe(2300);
+    expect(tfd(m, em, '2026-12-01').kcal).toBe(2300);
+    expect(tfd(m, em, '2026-12-02').kcal).toBe(2000);
+    expect(Math.abs(m.rest.protein * 4 + m.rest.carbs * 4 + m.rest.fat * 9 - 2000)).toBeLessThan(60);
   });
 });

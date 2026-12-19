@@ -1,7 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
-import { LayoutDashboard, User, Target, UtensilsCrossed, Database, ScanLine, Calculator, Dumbbell, Flame, LineChart, Settings, Moon, Sun, Menu, X, Cloud, CloudOff, RefreshCw, LogOut, UserCircle2 } from 'lucide-react';
+import { LayoutDashboard, User, Target, UtensilsCrossed, Database, ScanLine, Calculator, Dumbbell, Flame, LineChart, Settings, Moon, Sun, Menu, X, Cloud, CloudOff, RefreshCw, LogOut, UserCircle2, LifeBuoy, ShieldCheck, HelpCircle, Lightbulb } from 'lucide-react';
 import { signOut, subscribeAuth, subscribeSync, syncNow, type AuthState, type SyncState } from '../lib/sync';
+import { HELP } from '../lib/help';
+import { Modal } from './ui';
 
 export const NAV = [
   { to: '/', label: 'لوحة التحكم', icon: LayoutDashboard },
@@ -15,7 +17,9 @@ export const NAV = [
   { to: '/profile', label: 'الملف الشخصي والقياسات', icon: User },
   { to: '/targets', label: 'الاحتياجات اليومية', icon: Target },
   { to: '/settings', label: 'الإعدادات والنسخ الاحتياطي', icon: Settings },
+  { to: '/help', label: 'دليل الاستخدام', icon: LifeBuoy },
 ];
+const ADMIN_NAV = { to: '/admin', label: 'لوحة المدير', icon: ShieldCheck };
 
 const MOBILE = ['/', '/food', '/scanner', '/progress'];
 
@@ -60,15 +64,62 @@ function AccountBox() {
   );
 }
 
+const VISITED_KEY = 'help.visited';
+export const visitedPages = (): string[] => { try { return JSON.parse(localStorage.getItem(VISITED_KEY) || '[]'); } catch { return []; } };
+const TIPS_KEY = 'help.tipsSeen';
+
+/** "كيف أستخدم هذه الصفحة؟" button + a one-time tip the first time a page is opened. */
+function PageHelp({ path }: { path: string }) {
+  const h = HELP[path];
+  const [open, setOpen] = useState(false);
+  const [seen, setSeen] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem(TIPS_KEY) || '[]'); } catch { return []; } });
+  if (!h) return null;
+  const dismiss = () => { const n = [...new Set([...seen, path])]; setSeen(n); try { localStorage.setItem(TIPS_KEY, JSON.stringify(n)); } catch { /* ignore */ } };
+  const showTip = !seen.includes(path);
+  return (
+    <div className="no-print mb-3">
+      {showTip ? (
+        <div className="flex flex-wrap items-start gap-3 rounded-2xl border border-brand-200 bg-brand-50 p-3 text-sm dark:border-brand-900 dark:bg-brand-900/20">
+          <Lightbulb size={18} className="mt-0.5 shrink-0 text-brand-600" />
+          <div className="min-w-0 flex-1"><b>{h.title}:</b> {h.purpose}</div>
+          <div className="flex gap-1">
+            <button className="btn-primary btn-sm" onClick={() => setOpen(true)}><HelpCircle size={14} />كيف أستخدمها؟</button>
+            <button className="btn-ghost btn-sm" onClick={dismiss}>فهمت</button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex justify-end">
+          <button className="btn-ghost btn-sm text-brand-700 dark:text-brand-300" onClick={() => setOpen(true)}><HelpCircle size={15} />كيف أستخدم هذه الصفحة؟</button>
+        </div>
+      )}
+      <Modal open={open} onClose={() => { setOpen(false); dismiss(); }} title={`كيف أستخدم: ${h.title}`}>
+        <p className="mb-3 text-sm">{h.purpose}</p>
+        <ol className="list-decimal space-y-1.5 ps-5 text-sm">{h.steps.map((x) => <li key={x}>{x}</li>)}</ol>
+        {h.tips && <div className="mt-3 rounded-xl bg-slate-50 p-3 text-xs leading-relaxed dark:bg-slate-800/50">{h.tips.map((x) => <p key={x}>💡 {x}</p>)}</div>}
+        <div className="mt-4 flex justify-between">
+          <NavLink to="/help" className="btn-ghost btn-sm" onClick={() => { setOpen(false); dismiss(); }}><LifeBuoy size={14} />الدليل الكامل</NavLink>
+          <button className="btn-primary btn-sm" onClick={() => { setOpen(false); dismiss(); }}>تم</button>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
 export function Layout({ children }: { children: ReactNode }) {
   const [dark, setDark] = useTheme();
   const [open, setOpen] = useState(false);
   const loc = useLocation();
-  useEffect(() => { setOpen(false); window.scrollTo(0, 0); }, [loc.pathname]);
+  useEffect(() => {
+    setOpen(false); window.scrollTo(0, 0);
+    try { const v = new Set(visitedPages()); v.add(loc.pathname); localStorage.setItem(VISITED_KEY, JSON.stringify([...v])); } catch { /* ignore */ }
+  }, [loc.pathname]);
+  const [auth, setAuth] = useState<AuthState | null>(null);
+  useEffect(() => subscribeAuth(setAuth), []);
+  const items = auth?.isAdmin ? [...NAV, ADMIN_NAV] : NAV;
 
   const nav = (
     <nav className="flex flex-col gap-0.5 p-3">
-      {NAV.map(({ to, label, icon: Icon }) => (
+      {items.map(({ to, label, icon: Icon }) => (
         <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => `flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-semibold transition ${isActive ? 'bg-brand-50 text-brand-700 dark:bg-brand-900/30 dark:text-brand-300' : 'text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800'}`}>
           <Icon size={18} className="shrink-0" />
           <span className="leading-snug">{label}</span>
@@ -120,7 +171,7 @@ export function Layout({ children }: { children: ReactNode }) {
       )}
 
       <main className="px-3 pb-24 pt-4 sm:px-6 lg:ms-72 lg:px-8 lg:pb-10 lg:pt-8">
-        <div className="mx-auto max-w-6xl">{children}</div>
+        <div className="mx-auto max-w-6xl"><PageHelp key={loc.pathname} path={loc.pathname} />{children}</div>
       </main>
 
       {/* Mobile bottom navigation */}

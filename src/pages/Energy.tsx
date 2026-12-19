@@ -5,7 +5,8 @@ import { Card, PageHeader, Field, NumInput, Note, Stat, Empty, toast } from '../
 import { DateBar, useSelectedDate } from './FoodLog';
 import { putItem, removeItem, useItem, useRange } from '../lib/db';
 import { useAppModel } from '../lib/model';
-import { dayExpenditure, sumNutrients, targetForDate } from '../lib/calc';
+import { dayExpenditure, resolveDay, sumNutrients, targetForDate } from '../lib/calc';
+import { DayChoicePicker, useDayChoice } from '../components/DayChoicePicker';
 import { interpretDay, interpretWeek } from '../lib/insights';
 import { useDailySeries, weightTrendPerWeek } from '../lib/series';
 import { addDays, fmt, fmtDate, fmtShort, fmtSigned } from '../lib/format';
@@ -20,14 +21,16 @@ export default function Energy() {
   const [e, setE] = useState<EnergyDay>({ id: date, date });
   useEffect(() => { setE(rec ?? { id: date, date }); }, [rec, date]);
   const series = useDailySeries(model, addDays(date, -6), date);
+  const dayChoice = useDayChoice(date);
 
   if (!model.em || !model.targets) {
     return <div><PageHeader title="الطاقة والتوازن الحراري" /><Empty>أكمل <Link to="/profile" className="font-bold text-brand-600 underline">الملف الشخصي</Link> وأضف قياسًا للوزن أولًا.</Empty></div>;
   }
 
-  const ex = dayExpenditure(model.profile, model.em, e, logs || []);
+  const day = resolveDay(model.em, date, dayChoice);
+  const ex = dayExpenditure(model.profile, model.em, e, logs || [], day.plannedKcal);
   const intake = sumNutrients((foods || []).map((f) => f.nutrients)).kcal;
-  const target = targetForDate(model.targets, model.em, date);
+  const target = targetForDate(model.targets, model.em, date, dayChoice);
   const balance = intake - ex.expenditure;
   const logged = (foods?.length ?? 0) > 0;
   const fromLogs = (logs || []).reduce((s, l) => ({ r: s.r + (l.resistanceKcal || 0), c: s.c + (l.cardioKcal || 0) }), { r: 0, c: 0 });
@@ -45,6 +48,7 @@ export default function Energy() {
       <div className="grid gap-5 lg:grid-cols-5">
         <Card title="إدخال الإنفاق" className="lg:col-span-2" actions={<button className="btn-primary btn-sm" onClick={save}><Save size={14} />حفظ</button>}>
           <div className="space-y-3">
+            <DayChoicePicker date={date} model={model} />
             <div className="grid grid-cols-2 gap-3">
               <Field label="سعرات تمارين المقاومة"><NumInput value={e.resistanceKcal} onChange={(v) => setE({ ...e, resistanceKcal: v })} suffix="سعرة" /></Field>
               <Field label="سعرات الكارديو"><NumInput value={e.cardioKcal} onChange={(v) => setE({ ...e, cardioKcal: v })} suffix="سعرة" /></Field>

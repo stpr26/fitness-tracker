@@ -2,8 +2,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { ChevronRight, ChevronLeft, Plus, Pencil, Copy, Trash2, BookmarkPlus, Droplets, CopyPlus, StickyNote } from 'lucide-react';
 import { Card, PageHeader, Progress, Modal, Field, NumInput, Select, Note, toast } from '../components/ui';
 import { AddFoodModal, NutrientLine } from '../components/FoodPicker';
-import { putItem, putMany, removeItem, uid, useCollection, useItem, useRange } from '../lib/db';
+import { putItem, putMany, removeItem, uid, useItem, useRange } from '../lib/db';
+import { useProducts } from '../lib/catalog';
 import { scaleNutrients, sumNutrients, targetForDate } from '../lib/calc';
+import { DayChoicePicker, useDayChoice } from '../components/DayChoicePicker';
 import { addDays, fmt, fmtDate, todayISO } from '../lib/format';
 import { useAppModel } from '../lib/model';
 import { MEALS, type FoodEntry, type MealType } from '../lib/types';
@@ -34,7 +36,8 @@ export default function FoodLog() {
   const [editing, setEditing] = useState<FoodEntry | null>(null);
 
   const totals = useMemo(() => sumNutrients((entries || []).map((e) => e.nutrients)), [entries]);
-  const target = model.targets && model.em ? targetForDate(model.targets, model.em, date) : null;
+  const dayChoice = useDayChoice(date);
+  const target = model.targets && model.em ? targetForDate(model.targets, model.em, date, dayChoice) : null;
 
   const duplicate = async (e: FoodEntry) => { await putItem('foods', { ...e, id: uid(), createdAt: Date.now() }); toast('تم تكرار الإدخال'); };
   const copyToToday = async (e: FoodEntry) => { await putItem('foods', { ...e, id: uid(), date: todayISO(), createdAt: Date.now() }); toast('نُسخ إلى اليوم'); };
@@ -61,7 +64,8 @@ export default function FoodLog() {
         <Card title="ملخص اليوم" className="lg:col-span-1">
           {target ? (
             <div className="space-y-4">
-              <div className="text-xs muted">الهدف حسب {target.isTraining && model.targets?.separateDays ? 'يوم تدريب' : model.targets?.separateDays ? 'يوم راحة' : 'الهدف اليومي'}</div>
+              <DayChoicePicker date={date} model={model} compact />
+              <div className="text-xs muted">الهدف حسب {target.isTraining && model.targets?.separateDays ? 'يوم تدريب' : model.targets?.separateDays ? 'يوم راحة' : 'الهدف اليومي'}{model.targets?.manual ? ' (سعرات حددتها بنفسك)' : ''}</div>
               <Progress label="السعرات الحرارية" value={totals.kcal} target={target.kcal} unit="سعرة" />
               <Progress label="البروتين" value={totals.protein} target={target.protein} color="bg-sky-500" />
               <Progress label="الكربوهيدرات" value={totals.carbs} target={target.carbs} color="bg-violet-500" />
@@ -126,7 +130,7 @@ export default function FoodLog() {
 }
 
 function EditEntryModal({ entry, onClose }: { entry: FoodEntry | null; onClose: () => void }) {
-  const products = useCollection('products');
+  const products = useProducts();
   const [e, setE] = useState<FoodEntry | null>(entry);
   useEffect(() => setE(entry), [entry]);
   if (!e) return null;

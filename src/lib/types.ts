@@ -32,6 +32,8 @@ export interface Profile {
   goal: Goal;
   rateKgPerWeek: number; // positive number; direction from goal
   manualAdjustKcal: number | null; // overrides rate-based deficit/surplus when set (negative = deficit)
+  manualTargetKcal?: number | null; // user-chosen daily calorie target (rest day / every day); overrides the calculation
+  manualTargetTrainingKcal?: number | null; // optional different target for training days
   proteinPerKgFfm: number;
   fatPercent: number; // % of calories
   waterTargetMl: number;
@@ -81,6 +83,9 @@ export interface Product {
   barcode?: string;
   source?: 'manual' | 'ocr' | 'reference';
   favorite?: boolean;
+  fromCatalog?: boolean; // the user's private copy of a shared catalog item (same id)
+  hidden?: boolean; // user hid a shared catalog item from their own list
+  origin?: 'own' | 'catalog' | 'catalog-edited'; // runtime only (not stored)
   createdAt: number;
 }
 
@@ -160,6 +165,8 @@ export interface EnergyDay {
 
 export interface WaterDay { id: string; date: string; ml: number }
 export interface DayNote { id: string; date: string; text: string }
+/** What the user actually trains on a given date: a cycle-day index (0 = اليوم الأول) or a rest day. */
+export interface DayChoice { id: string; date: string; choice: number | 'rest' }
 
 export interface CollectionMap {
   profile: Profile;
@@ -172,9 +179,10 @@ export interface CollectionMap {
   energy: EnergyDay;
   water: WaterDay;
   notes: DayNote;
+  daychoice: DayChoice;
 }
 export type CollectionName = keyof CollectionMap;
-export const COLLECTIONS: CollectionName[] = ['profile', 'measurements', 'products', 'foods', 'templates', 'plan', 'workouts', 'energy', 'water', 'notes'];
+export const COLLECTIONS: CollectionName[] = ['profile', 'measurements', 'products', 'foods', 'templates', 'plan', 'workouts', 'energy', 'water', 'notes', 'daychoice'];
 
 export const MEALS: { key: MealType; label: string }[] = [
   { key: 'breakfast', label: 'الفطور' },
@@ -199,7 +207,7 @@ export const DEFAULT_PROFILE: Profile = {
   targetBodyFat: 15,
   activityFactor: 1.55,
   lifestyleFactor: 1.3,
-  tdeeMethod: 'factor',
+  tdeeMethod: 'split',
   bmrMethod: 'mifflin',
   goal: 'loss',
   rateKgPerWeek: 0.5,

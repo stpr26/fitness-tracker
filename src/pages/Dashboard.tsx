@@ -1,14 +1,16 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { UtensilsCrossed, ScanLine, Scale, Dumbbell, Moon, CheckCircle2, CircleDashed, ArrowLeft } from 'lucide-react';
+import { UtensilsCrossed, ScanLine, Scale, Dumbbell, Moon, CheckCircle2, ArrowLeft, LifeBuoy } from 'lucide-react';
 import { Card, PageHeader, Stat, Progress, Note } from '../components/ui';
 import { useAppModel } from '../lib/model';
 import { useRange } from '../lib/db';
-import { dayExpenditure, sumNutrients, targetForDate } from '../lib/calc';
+import { dayExpenditure, resolveDay, sumNutrients, targetForDate } from '../lib/calc';
+import { DayChoicePicker, useDayChoice } from '../components/DayChoicePicker';
+import { GettingStarted, useGettingStartedProgress } from './Help';
 import { interpretDay, interpretWeek } from '../lib/insights';
 import { useDailySeries, weightTrendPerWeek } from '../lib/series';
 import { addDays, daysBetween, fmt, fmtDate, fmtSigned, todayISO } from '../lib/format';
 import { cycleDayLabel, daysWord } from '../lib/types';
-import { cycleIndex } from '../lib/calc';
 
 export default function Dashboard() {
   const model = useAppModel();
@@ -17,6 +19,11 @@ export default function Dashboard() {
   const energy = useRange('energy', today, today);
   const logs = useRange('workouts', today, today);
   const week = useDailySeries(model, addDays(today, -6), today);
+  const dayChoice = useDayChoice(today);
+  const startDone = useGettingStartedProgress();
+  const [startHidden, setStartHidden] = useState(() => localStorage.getItem('help.startHidden') === '1');
+  const showStart = !startHidden && startDone.some((d) => !d);
+  const hideStart = () => { localStorage.setItem('help.startHidden', '1'); setStartHidden(true); };
 
   if (model.loading) return null;
 
@@ -24,36 +31,28 @@ export default function Dashboard() {
     return (
       <div className="space-y-5">
         <PageHeader title="أهلًا بك 👋" subtitle="لنبدأ بإعداد ملفك الشخصي." />
-        <Card>
-          <ol className="space-y-3 text-sm">
-            {[
-              ['/profile', 'أدخل بياناتك الأساسية (العمر، الطول، الجنس) ونسبة الدهون المستهدفة، ثم أضف أول قياس للوزن ونسبة الدهون.', !!model.hasProfile && !!model.latest],
-              ['/targets', 'راجع احتياجاتك اليومية من السعرات والبروتين والكربوهيدرات والدهون.', false],
-              ['/workouts', 'أنشئ جدول دورة تمارينك: اليوم الأول، الثاني… (اختياري).', model.plan.length > 0],
-              ['/products', 'أضف منتجاتك الغذائية المعتادة أو امسح ملصقاتها.', false],
-            ].map(([to, text, done], i) => (
-              <li key={i} className="flex items-start gap-3">
-                {done ? <CheckCircle2 className="mt-0.5 shrink-0 text-emerald-500" size={18} /> : <CircleDashed className="mt-0.5 shrink-0 text-slate-400" size={18} />}
-                <Link to={to as string} className="flex-1 hover:text-brand-700">{text as string} <ArrowLeft size={14} className="inline" /></Link>
-              </li>
-            ))}
-          </ol>
-          <div className="mt-5"><Link to="/profile" className="btn-primary">ابدأ الآن</Link></div>
+        <Card title="خطوات البداية">
+          <GettingStarted />
+          <div className="mt-4 flex flex-wrap gap-2">
+            <Link to="/profile" className="btn-primary">ابدأ الآن</Link>
+            <Link to="/help" className="btn-secondary"><LifeBuoy size={16} />دليل الاستخدام</Link>
+          </div>
         </Card>
-        <Note>بياناتك تُحفظ على هذا الجهاز تلقائيًا. لمزامنتها بين الأجهزة وحفظها سحابيًا، اضبط Supabase من صفحة الإعدادات (اختياري)، واحرص على تصدير نسخة احتياطية دوريًا.</Note>
+        <Note>كل صفحة فيها زر «كيف أستخدم هذه الصفحة؟» في أعلاها يشرح خطواتها.</Note>
       </div>
     );
   }
 
   const { comp, em, targets, profile } = model;
-  const t = targetForDate(targets!, em!, today);
+  const day = resolveDay(em!, today, dayChoice);
+  const t = targetForDate(targets!, em!, today, dayChoice);
   const tot = sumNutrients((foods || []).map((f) => f.nutrients));
-  const ex = dayExpenditure(profile, em!, energy?.[0], logs || []);
+  const ex = dayExpenditure(profile, em!, energy?.[0], logs || [], day.plannedKcal);
   const logged = (foods?.length ?? 0) > 0;
   const balance = tot.kcal - ex.expenditure;
-  const dow = cycleIndex(em!.cycleStart, em!.cycleDays, today);
-  const planned = model.plan.find((d) => d.dayOfWeek === dow);
-  const isTraining = !!planned && !planned.isRest;
+  const dow = day.index;
+  const planned = dow != null ? model.plan.find((d) => d.dayOfWeek === dow) : undefined;
+  const isTraining = day.isTraining;
   const done = (logs?.length ?? 0) > 0;
 
   return (
@@ -68,12 +67,18 @@ export default function Dashboard() {
         <Note>مرّ {fmt(daysBetween(model.latest.date, today))} يومًا على آخر قياس. <Link to="/profile" className="font-bold underline">حدّث قياساتك</Link> ليُعاد حساب احتياجاتك بدقة.</Note>
       )}
 
+      {showStart && (
+        <Card title="أكمل خطوات البداية" actions={<button className="btn-ghost btn-sm" onClick={hideStart}>إخفاء</button>}>
+          <GettingStarted compact />
+        </Card>
+      )}
+
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat label="الوزن الحالي" value={fmt(comp!.weight, 1)} unit="كغ" hint={`آخر قياس: ${fmtDate(model.latest.date)}`} />
         <Stat label="نسبة الدهون الحالية" value={comp!.bodyFat != null ? fmt(comp!.bodyFat, 1) : '—'} unit="%" />
         <Stat label="نسبة الدهون المستهدفة" value={fmt(profile.targetBodyFat, 1)} unit="%" />
         <Stat label="الوزن المستهدف التقديري" value={comp!.targetWeight != null ? fmt(comp!.targetWeight, 1) : '—'} unit="كغ" hint={comp!.massToChange != null ? `${fmtSigned(comp!.massToChange, 1)} كغ` : 'يتطلب نسبة الدهون'} />
-        <Stat label="السعرات اليومية المستهدفة" value={fmt(t.kcal)} unit="سعرة" hint={targets!.separateDays ? (t.isTraining ? 'يوم تدريب' : 'يوم راحة') : undefined} />
+        <Stat label="السعرات اليومية المستهدفة" value={fmt(t.kcal)} unit="سعرة" hint={<>{targets!.separateDays ? (t.isTraining ? 'يوم تدريب · ' : 'يوم راحة · ') : ''}{targets!.manual ? 'حددتها بنفسك · ' : ''}<Link to="/targets" className="font-semibold underline">تعديل</Link></>} />
         <Stat label="السعرات المستهلكة اليوم" value={fmt(tot.kcal)} unit="سعرة" />
         <Stat label="السعرات المتبقية" value={fmt(t.kcal - tot.kcal)} unit="سعرة" tone={t.kcal - tot.kcal < -100 ? 'warn' : undefined} />
         <Stat label={balance < 0 ? 'العجز الحراري التقديري' : 'الفائض الحراري التقديري'} value={logged ? fmtSigned(Math.round(balance / 10) * 10) : '—'} unit="سعرة" hint={ex.sourceLabel} />
@@ -92,11 +97,12 @@ export default function Dashboard() {
           <div className="flex items-center gap-3">
             {isTraining ? <Dumbbell className="text-brand-600" /> : <Moon className="text-slate-400" />}
             <div>
-              <div className="font-bold">{isTraining ? `يوم تدريب: ${planned!.name || 'جلسة'}` : planned ? 'يوم راحة' : 'لا يوجد جدول لهذا اليوم'}</div>
-              <div className="text-xs muted">{cycleDayLabel(dow)} من دورة مدتها {daysWord(em!.cycleDays)}{isTraining && planned!.muscleGroups.length ? ` · ${planned!.muscleGroups.join('، ')}` : ''}</div>
+              <div className="font-bold">{isTraining ? `يوم تدريب: ${planned?.name || 'جلسة'}` : 'يوم راحة'}</div>
+              <div className="text-xs muted">{dow != null ? `${cycleDayLabel(dow)} من دورة مدتها ${daysWord(em!.cycleDays)}` : 'اخترت الراحة اليوم'}{isTraining && planned?.muscleGroups.length ? ` · ${planned.muscleGroups.join('، ')}` : ''}</div>
             </div>
           </div>
-          <div className="mt-4 rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800/50">
+          <div className="mt-3"><DayChoicePicker date={today} model={model} /></div>
+          <div className="mt-3 rounded-xl bg-slate-50 p-3 text-sm dark:bg-slate-800/50">
             {done ? <span className="flex items-center gap-1.5 font-semibold text-emerald-600"><CheckCircle2 size={16} />سُجِّل تمرين اليوم ({logs!.map((l) => l.name || 'تمرين').join('، ')})</span>
               : isTraining ? <span className="muted">لم يُسجَّل تمرين اليوم بعد.</span> : <span className="muted">استمتع بالراحة؛ التعافي جزء من التقدم.</span>}
           </div>

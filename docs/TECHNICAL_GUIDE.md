@@ -129,6 +129,21 @@ In **Project Settings → API** (or **API Keys**):
 - Data entered before accounts were enabled (database `fitness-tracker-ar`) is offered — once per device — to the first account that signs in.
 - Sign-up policy: keep **Allow new users to sign up** enabled while people still need to register; disable it afterwards if you want a closed group. For simplicity disable **Confirm email** (the built-in mailer is rate-limited); if you keep it, the confirmation and password-reset links must be opened **in the same browser** that requested them (PKCE flow).
 
+### 6.8 Admin account and the shared food/meal catalog (migration 002)
+1. Supabase → **SQL Editor → New query** → paste `supabase/migrations/002_admin_and_catalog.sql` → **Run** (safe to re-run; never deletes data).
+2. Sign up in the app with the e-mail you want as the owner, then make that account an admin:
+   ```sql
+   insert into public.admins (user_id)
+   select id from auth.users where email = 'YOUR-EMAIL@example.com'
+   on conflict do nothing;
+   ```
+3. Reload the site: **لوحة المدير** appears in the menu (only for admins).
+   - *Users tab*: totals (`admin_stats()`), users list with name/e-mail/activity (`admin_users()`), CSV export, account deletion (`admin_delete_user()`, cascades to the user's data). Passwords are never readable.
+   - *Catalog tab*: add/edit/delete shared foods and meals (table `catalog`, readable by every signed-in user, writable only by admins via RLS), import the generic reference foods, or copy items from your own products.
+4. Users see catalog items in search and in their product list ("من قاعدة الموقع"). Editing one saves a private copy in their own `records` (same id, `fromCatalog: true`); hiding saves `hidden: true`; "استعادة الأصل" deletes the private copy. The shared item never changes for others.
+
+All admin functions are `security definer` and check `public.is_admin()` first; they were tested on PostgreSQL 16 with RLS for admin, normal user and anonymous roles.
+
 ### 6.7 Security summary
 - RLS policies: `select/insert/update/delete … using (auth.uid() = user_id)`, so each user can only see and change their own rows.
 - The `anon` role has no table access at all.

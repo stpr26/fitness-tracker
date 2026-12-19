@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Save } from 'lucide-react';
+import { Save, Target } from 'lucide-react';
 import { Card, Field, NumInput, Select, PageHeader, Stat, Note, Empty, toast } from '../components/ui';
 import { putItem } from '../lib/db';
 import { useAppModel } from '../lib/model';
@@ -48,23 +48,51 @@ export default function TargetsPage() {
   const comp = bodyComposition(draft, { weightKg: model.latest.weightKg, bodyFat: model.latest.bodyFat ?? model.latestBf });
   const em = energyModel(draft, comp, model.plan);
   const t = computeTargets(draft, comp, em);
+  const auto = computeTargets({ ...draft, manualTargetKcal: null, manualTargetTrainingKcal: null }, comp, em);
   const manual = draft.manualAdjustKcal != null;
+  const manualKcal = draft.manualTargetKcal != null;
+  const hasTrainingDays = em.trainingDaysPerWeek > 0 && em.trainingDaysPerWeek < em.cycleDays;
 
   return (
     <div className="space-y-5">
       <PageHeader title="الاحتياجات اليومية من السعرات والمغذيات الكبرى" subtitle="تُحدَّث النتائج فورًا أثناء تعديل الإعدادات، ولا تُعتمد إلا بعد الحفظ." actions={<button className="btn-primary" onClick={save} disabled={!dirty}><Save size={16} />حفظ الإعدادات</button>} />
 
+      <Card title="السعرات المستهدفة" icon={<Target size={18} />}>
+        <label className="flex cursor-pointer items-center gap-2 text-sm font-semibold">
+          <input type="checkbox" className="h-4 w-4 accent-brand-600" checked={manualKcal}
+            onChange={(e) => set(e.target.checked ? { manualTargetKcal: auto.separateDays ? auto.rest.kcal : auto.avg.kcal, manualTargetTrainingKcal: auto.separateDays ? auto.training.kcal : null } : { manualTargetKcal: null, manualTargetTrainingKcal: null })} />
+          تحديد السعرات المستهدفة بنفسي
+        </label>
+        {!manualKcal ? (
+          <p className="mt-2 text-sm muted">تُحسب السعرات المستهدفة تلقائيًا من قياساتك وهدفك ونشاطك: <b className="ltr-num">{fmt(auto.avg.kcal)}</b> سعرة يوميًا في المتوسط. فعِّل الخيار أعلاه إن أردت رقمًا خاصًا بك، مثل رقم حدده لك مدرب أو أخصائي تغذية.</p>
+        ) : (
+          <div className="mt-3 space-y-3">
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label={hasTrainingDays ? 'السعرات في يوم الراحة' : 'السعرات اليومية'} hint={`المقترح حسب الحساب: ${fmt(auto.separateDays ? auto.rest.kcal : auto.avg.kcal)} سعرة`}>
+                <NumInput value={draft.manualTargetKcal} onChange={(v) => set({ manualTargetKcal: v })} suffix="سعرة" />
+              </Field>
+              {hasTrainingDays && (
+                <Field label="السعرات في يوم التدريب (اختياري)" hint={`اتركه فارغًا ليكون مثل يوم الراحة. المقترح: ${fmt(auto.training.kcal)} سعرة`}>
+                  <NumInput value={draft.manualTargetTrainingKcal} onChange={(v) => set({ manualTargetTrainingKcal: v })} suffix="سعرة" />
+                </Field>
+              )}
+            </div>
+            <p className="text-xs muted">يُعاد حساب البروتين والدهون والكربوهيدرات تلقائيًا من السعرات التي تحددها. ألغِ تحديد الخيار للعودة إلى الحساب التلقائي.</p>
+          </div>
+        )}
+      </Card>
+
       <div className="grid gap-5 lg:grid-cols-5">
         <Card title="إعدادات الحساب" className="lg:col-span-2">
           <div className="space-y-3">
             <GoalRateFields draft={draft} set={set} />
-            <Field label="تعديل العجز أو الفائض يدويًا">
+            {!manualKcal && <Field label="تعديل العجز أو الفائض يدويًا">
               <div className="flex items-center gap-2">
                 <input type="checkbox" className="h-4 w-4 accent-brand-600" checked={manual} onChange={(e) => set({ manualAdjustKcal: e.target.checked ? Math.round(t.dailyAdjust) : null })} />
                 <span className="text-sm">تحديد المقدار يدويًا بدل حسابه من المعدل</span>
               </div>
-            </Field>
-            {manual && (
+            </Field>}
+            {manual && !manualKcal && (
               <Field label="المقدار اليومي (سالب = عجز، موجب = فائض)"><NumInput value={draft.manualAdjustKcal} onChange={(v) => set({ manualAdjustKcal: v ?? 0 })} suffix="سعرة" /></Field>
             )}
             <Field label="طريقة تقدير معدل الأيض الأساسي (BMR)" hint={comp.ffmFromBodyFat ? undefined : 'معادلة كاتش–مكاردل تتطلب إدخال نسبة الدهون.'}>

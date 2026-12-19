@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Plus, Pencil, Trash2, Copy, Calculator, Moon, Dumbbell, CheckCircle2 } from 'lucide-react';
 import { Card, PageHeader, Tabs, Modal, Field, NumInput, Select, Empty, Note, toast } from '../components/ui';
+import { useDayChoices } from '../components/DayChoicePicker';
 import { putItem, removeItem, uid, useCollection } from '../lib/db';
 import { useAppModel } from '../lib/model';
 import { CARDIO_TYPES, cardioMet, cycleIndex, cycleLength, cycleStartOf, netExerciseKcal, plannedDayKcal } from '../lib/calc';
@@ -160,11 +161,20 @@ function LogTab() {
   const ws = weekStart(today);
   const thisWeek = sorted.filter((l) => l.date >= ws && l.date <= addDays(ws, 6));
   const cStart = cycleStartOf(model.profile), cLen = cycleLength(model.profile);
-  const isPlannedTraining = (date: string) => { const d = model.plan.find((x) => x.dayOfWeek === cycleIndex(cStart, cLen, date)); return !!d && !d.isRest; };
+  const choices = useDayChoices(addDays(today, -120), addDays(today, 60));
+  // The user's choice for a date wins over the automatic cycle position.
+  const dayIndexFor = (date: string): number | null => {
+    const c = choices?.get(date);
+    if (c === 'rest') return null;
+    if (typeof c === 'number' && c < cLen) return c;
+    return cycleIndex(cStart, cLen, date);
+  };
+  const isPlannedTraining = (date: string) => { const i = dayIndexFor(date); const d = i == null ? undefined : model.plan.find((x) => x.dayOfWeek === i); return !!d && !d.isRest; };
   const plannedThisWeek = Array.from({ length: 7 }, (_, i) => addDays(ws, i)).filter(isPlannedTraining).length;
 
   const newLog = (date = today): WorkoutLog => {
-    const plan = model.plan.find((d) => d.dayOfWeek === cycleIndex(cycleStartOf(model.profile), cycleLength(model.profile), date));
+    const i = dayIndexFor(date);
+    const plan = i == null ? undefined : model.plan.find((d) => d.dayOfWeek === i);
     return {
       id: '', date, cardioType: 'مشي سريع', name: plan && !plan.isRest ? plan.name : '', muscleGroups: plan?.muscleGroups ?? [], resistanceMin: plan?.resistanceMin ?? 0, cardioMin: 0, createdAt: Date.now(),
       exercises: (plan?.exercises ?? []).map((e) => ({ name: e.name, sets: Array.from({ length: e.sets || 3 }, () => ({ reps: null, weightKg: e.weightKg ?? null })) })),
@@ -185,7 +195,7 @@ function LogTab() {
             <Card key={l.id}>
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div>
-                  <div className="font-bold">{l.name || 'تمرين'} <span className="text-xs font-normal muted">· {fmtDate(l.date)} · {cycleDayLabel(cycleIndex(cStart, cLen, l.date))}</span></div>
+                  <div className="font-bold">{l.name || 'تمرين'} <span className="text-xs font-normal muted">· {fmtDate(l.date)} · {(() => { const i = dayIndexFor(l.date); return i == null ? 'يوم راحة' : cycleDayLabel(i); })()}</span></div>
                   {l.muscleGroups.length > 0 && <div className="mt-1 flex flex-wrap gap-1">{l.muscleGroups.map((m) => <span key={m} className="chip">{m}</span>)}</div>}
                 </div>
                 <div className="flex">

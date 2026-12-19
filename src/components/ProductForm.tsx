@@ -26,13 +26,14 @@ export interface ProductDraft {
   image?: string;
   barcode: string;
   favorite?: boolean;
+  fromCatalog?: boolean; // saving creates/updates the user's private copy of a shared item
   source?: Product['source'];
   createdAt?: number;
 }
 
 export const draftFromProduct = (p?: Product): ProductDraft => p ? {
   id: p.id, nameAr: p.nameAr ?? '', nameEn: p.nameEn ?? '', brand: p.brand ?? '', category: p.category ?? '', basis: p.basis === 'ml' ? '100ml' : '100g', servingUnit: p.basis,
-  servingSize: p.servingSize ?? null, servingLabel: p.servingLabel ?? '', ingredients: p.ingredients ?? '', notes: p.notes ?? '', image: p.image, barcode: p.barcode ?? '', favorite: p.favorite, source: p.source, createdAt: p.createdAt,
+  servingSize: p.servingSize ?? null, servingLabel: p.servingLabel ?? '', ingredients: p.ingredients ?? '', notes: p.notes ?? '', image: p.image, barcode: p.barcode ?? '', favorite: p.favorite, fromCatalog: p.fromCatalog || p.origin === 'catalog' || p.origin === 'catalog-edited', source: p.source, createdAt: p.createdAt,
   values: { kcal: p.per100.kcal, protein: p.per100.protein, carbs: p.per100.carbs, fat: p.per100.fat, satFat: p.per100.satFat ?? null, fiber: p.per100.fiber ?? null, sugar: p.per100.sugar ?? null, sodium: p.per100.sodium ?? null },
 } : { nameAr: '', nameEn: '', brand: '', category: '', basis: '100g', servingUnit: 'g', servingSize: null, servingLabel: '', values: { ...EMPTY_VALUES }, ingredients: '', notes: '', barcode: '' };
 
@@ -46,6 +47,7 @@ export function productFromDraft(d: ProductDraft): Product {
     servingSize: d.servingSize, servingLabel: d.servingLabel, ingredients: d.ingredients, notes: d.notes, image: d.image, barcode: d.barcode.trim(), favorite: d.favorite,
     per100: { kcal: conv(v.kcal) as number, protein: conv(v.protein) as number, carbs: conv(v.carbs) as number, fat: conv(v.fat) as number, satFat: conv(v.satFat), fiber: conv(v.fiber), sugar: conv(v.sugar), sodium: conv(v.sodium) },
     source: d.source ?? 'manual', createdAt: d.createdAt ?? Date.now(),
+    ...(d.fromCatalog ? { fromCatalog: true } : {}),
   };
 }
 
@@ -60,12 +62,14 @@ const VALUE_FIELDS: { key: keyof LabelValues; label: string; unit: string; requi
   { key: 'sodium', label: 'الصوديوم', unit: 'ملغ' },
 ];
 
-export function ProductForm({ initial, flags, onSaved, onSaveAndLog, submitLabel = 'حفظ في قاعدة البيانات' }: {
+export function ProductForm({ initial, flags, onSaved, onSaveAndLog, submitLabel = 'حفظ في قاعدة البيانات', onSubmit }: {
   initial: ProductDraft;
   flags?: Partial<Record<keyof LabelValues, 'missing' | 'uncertain'>> & { name?: 'missing' };
   onSaved?: (p: Product) => void;
   onSaveAndLog?: (p: Product) => void;
   submitLabel?: string;
+  /** Custom persistence (e.g. admin saving to the shared catalog). Default: the user's own products. */
+  onSubmit?: (p: Product) => Promise<void>;
 }) {
   const [d, setD] = useState<ProductDraft>(initial);
   const [touched, setTouched] = useState<Set<string>>(new Set());
@@ -79,8 +83,11 @@ export function ProductForm({ initial, flags, onSaved, onSaveAndLog, submitLabel
     if (nameMissing) return toast('أدخل اسم المنتج بالعربية أو الإنجليزية');
     if (errors.length) return toast('صحّح الأخطاء الموضحة قبل الحفظ');
     const p = productFromDraft(d);
-    await putItem('products', p);
-    toast('تم حفظ المنتج في قاعدة البيانات');
+    try {
+      if (onSubmit) await onSubmit(p);
+      else await putItem('products', p);
+    } catch (e: any) { return toast(e?.message || 'تعذّر الحفظ'); }
+    toast(onSubmit ? 'تم الحفظ' : d.fromCatalog ? 'تم حفظ نسختك الخاصة من هذا الصنف' : 'تم حفظ المنتج في قاعدة البيانات');
     if (andLog) onSaveAndLog?.(p); else onSaved?.(p);
   };
 

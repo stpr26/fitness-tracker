@@ -15,6 +15,8 @@ import Workouts from './pages/Workouts';
 import Energy from './pages/Energy';
 import ProgressPage from './pages/Progress';
 import SettingsPage from './pages/Settings';
+import AdminPage from './pages/Admin';
+import HelpPage from './pages/Help';
 
 // Shows the sign-in screen when accounts (Supabase) are configured; otherwise
 // the app runs in local-only mode. The tree is keyed by the user id so that all
@@ -45,6 +47,8 @@ function MainApp() {
           <Route path="/energy" element={<Energy />} />
           <Route path="/progress" element={<ProgressPage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/admin" element={<AdminPage />} />
+          <Route path="/help" element={<HelpPage />} />
           <Route path="*" element={<Dashboard />} />
         </Routes>
       </Layout>

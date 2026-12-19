@@ -2,6 +2,7 @@ import { useMemo, useState, useEffect } from 'react';
 import { Search, Star, Plus, Zap, BookmarkCheck, Trash2 } from 'lucide-react';
 import { Modal, Field, NumInput, Select, Tabs, Empty, toast } from './ui';
 import { putItem, putMany, removeItem, uid, useCollection } from '../lib/db';
+import { useProducts } from '../lib/catalog';
 import { scaleNutrients, sumNutrients } from '../lib/calc';
 import { fmt, normalizeSearch, productName } from '../lib/format';
 import { MEALS, type FoodEntry, type MealType, type Nutrients, type Product } from '../lib/types';
@@ -147,7 +148,7 @@ function Templates({ date, meal, onDone }: { date: string; meal: MealType; onDon
 }
 
 export function AddFoodModal({ open, onClose, date, meal }: { open: boolean; onClose: () => void; date: string; meal: MealType }) {
-  const products = useCollection('products');
+  const products = useProducts();
   const foods = useCollection('foods');
   const [tab, setTab] = useState<'search' | 'quick' | 'templates'>('search');
   const [q, setQ] = useState('');

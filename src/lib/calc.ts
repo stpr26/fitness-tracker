@@ -187,6 +187,8 @@ export interface Targets {
   training: MacroTargets;
   avg: MacroTargets;
   separateDays: boolean;
+  perDay: (MacroTargets | null)[]; // target for each cycle day (null = rest day)
+  manual: boolean; // user set the calorie target themselves
   warnings: string[];
 }
 
@@ -207,32 +209,67 @@ function macrosFor(kcal: number, p: Profile, comp: BodyComp): MacroTargets {
 }
 
 export function computeTargets(p: Profile, comp: BodyComp, em: EnergyModel): Targets {
-  const adj = dailyAdjustment(p);
   const warnings: string[] = [];
-  const separateDays = p.tdeeMethod === 'split' && em.trainingDaysPerWeek > 0 && em.trainingDaysPerWeek < em.cycleDays;
-  const rest = macrosFor(em.restDayTdee + adj, p, comp);
-  const training = macrosFor(em.trainingDayTdee + adj, p, comp);
-  const avg = macrosFor(em.weeklyAvgTdee + adj, p, comp);
+  const manualRest = p.manualTargetKcal != null && p.manualTargetKcal > 0 ? p.manualTargetKcal : null;
+  const manualTraining = manualRest != null && p.manualTargetTrainingKcal != null && p.manualTargetTrainingKcal > 0 ? p.manualTargetTrainingKcal : manualRest;
+  const adj = dailyAdjustment(p);
+  let separateDays = p.tdeeMethod === 'split' && em.trainingDaysPerWeek > 0 && em.trainingDaysPerWeek < em.cycleDays;
+  let rest: MacroTargets, training: MacroTargets, avg: MacroTargets, perDay: (MacroTargets | null)[];
+  if (manualRest != null) {
+    // User-chosen calories; macros are re-derived from them (protein first, then fat, carbs = remainder).
+    const trainKcal = manualTraining as number;
+    separateDays = em.trainingDaysPerWeek > 0 && em.trainingDaysPerWeek < em.cycleDays && trainKcal !== manualRest;
+    rest = macrosFor(manualRest, p, comp);
+    training = macrosFor(trainKcal, p, comp);
+    const avgKcal = (manualRest * (em.cycleDays - em.trainingDaysPerWeek) + trainKcal * em.trainingDaysPerWeek) / em.cycleDays;
+    avg = macrosFor(separateDays ? avgKcal : manualRest, p, comp);
+    perDay = em.perDay.map((d) => (d.isTraining ? training : null));
+  } else {
+    rest = macrosFor(em.restDayTdee + adj, p, comp);
+    training = macrosFor(em.trainingDayTdee + adj, p, comp);
+    avg = macrosFor(em.weeklyAvgTdee + adj, p, comp);
+    // Each training day gets its own target from that day's planned session.
+    perDay = em.perDay.map((d) => (d.isTraining ? (p.tdeeMethod === 'split' ? macrosFor(d.tdee + adj, p, comp) : training) : null));
+  }
+  const effAdj = manualRest != null ? avg.kcal - em.weeklyAvgTdee : adj;
 
-  if (avg.kcal < em.bmr) warnings.push('السعرات المستهدفة أقل من معدل الأيض الأساسي المقدَّر. العجز الكبير قد يصعّب الحفاظ على الكتلة العضلية والأداء؛ يُفضَّل استشارة مختص.');
-  if (adj < 0 && Math.abs(adj) > em.weeklyAvgTdee * 0.25) warnings.push('العجز الحراري المختار يتجاوز 25% من الإنفاق اليومي المقدَّر، وهو عجز كبير يصعب الالتزام به عادةً.');
-  if (p.goal === 'loss' && p.rateKgPerWeek > comp.weight * 0.01) warnings.push('معدل النزول المختار يتجاوز 1% من وزن الجسم أسبوعيًا، وهو أسرع مما يُنصح به عادةً للحفاظ على الكتلة العضلية.');
-  if (p.goal === 'gain' && p.rateKgPerWeek > 0.5) warnings.push('معدل الزيادة المختار مرتفع؛ الزيادة السريعة غالبًا تعني نسبة أكبر من الدهون.');
+  if (rest.kcal < em.bmr) warnings.push('السعرات المستهدفة أقل من معدل الأيض الأساسي المقدَّر. العجز الكبير قد يصعّب الحفاظ على الكتلة العضلية والأداء؛ يُفضَّل استشارة مختص.');
+  if (effAdj < 0 && Math.abs(effAdj) > em.weeklyAvgTdee * 0.25) warnings.push('العجز الحراري يتجاوز 25% من الإنفاق اليومي المقدَّر، وهو عجز كبير يصعب الالتزام به عادةً.');
+  if (manualRest == null && p.goal === 'loss' && p.rateKgPerWeek > comp.weight * 0.01) warnings.push('معدل النزول المختار يتجاوز 1% من وزن الجسم أسبوعيًا، وهو أسرع مما يُنصح به عادةً للحفاظ على الكتلة العضلية.');
+  if (manualRest == null && p.goal === 'gain' && p.rateKgPerWeek > 0.5) warnings.push('معدل الزيادة المختار مرتفع؛ الزيادة السريعة غالبًا تعني نسبة أكبر من الدهون.');
+  if (manualRest != null && p.goal === 'loss' && effAdj >= 0) warnings.push('السعرات التي حددتها لا تحقق عجزًا حراريًا حسب الإنفاق المقدَّر، فلن تتوافق مع هدف خسارة الدهون.');
+  if (manualRest != null && p.goal === 'gain' && effAdj <= 0) warnings.push('السعرات التي حددتها لا تحقق فائضًا حراريًا حسب الإنفاق المقدَّر، فقد لا تدعم هدف بناء العضلات.');
   if (avg.carbs < 50) warnings.push('الكربوهيدرات المتبقية بعد البروتين والدهون منخفضة جدًا؛ راجع نسبة الدهون أو مقدار العجز.');
   if (!comp.ffmFromBodyFat) warnings.push('لم تُدخل نسبة الدهون؛ قُدِّرت الكتلة الخالية من الدهون بمعادلة بوير، وتعتمد كمية البروتين على هذا التقدير.');
   return {
-    dailyAdjust: adj,
+    dailyAdjust: effAdj,
     maintenance: { rest: round(em.restDayTdee, 10), training: round(em.trainingDayTdee, 10), avg: round(em.weeklyAvgTdee, 10) },
-    rest, training, avg, separateDays, warnings,
+    rest, training, avg, separateDays, perDay, manual: manualRest != null, warnings,
   };
 }
 
-/** Target for a specific date based on the planned schedule. */
-export function targetForDate(t: Targets, em: EnergyModel, date: string): MacroTargets & { isTraining: boolean } {
+export type DayChoiceValue = number | 'rest' | null | undefined;
+export interface ResolvedDay { index: number | null; isTraining: boolean; chosen: boolean; plannedKcal: number }
+
+/** Which cycle day a date is: the user's explicit choice for that date, otherwise the automatic cycle position. */
+export function resolveDay(em: EnergyModel, date: string, choice?: DayChoiceValue): ResolvedDay {
+  if (choice === 'rest') return { index: null, isTraining: false, chosen: true, plannedKcal: 0 };
+  if (typeof choice === 'number' && choice >= 0 && choice < em.cycleDays) {
+    const d = em.perDay[choice];
+    return { index: choice, isTraining: !!d?.isTraining, chosen: true, plannedKcal: d?.isTraining ? d.exerciseKcal : 0 };
+  }
   const idx = cycleIndex(em.cycleStart, em.cycleDays, date);
-  const isTraining = em.perDay[idx]?.isTraining ?? false;
-  if (!t.separateDays) return { ...t.avg, isTraining };
-  return { ...(isTraining ? t.training : t.rest), isTraining };
+  const d = em.perDay[idx];
+  return { index: idx, isTraining: !!d?.isTraining, chosen: false, plannedKcal: d?.isTraining ? d.exerciseKcal : 0 };
+}
+
+/** Target for a specific date: uses the day the user chose for that date, else the automatic cycle day. */
+export function targetForDate(t: Targets, em: EnergyModel, date: string, choice?: DayChoiceValue): MacroTargets & { isTraining: boolean; dayIndex: number | null; chosen: boolean } {
+  const r = resolveDay(em, date, choice);
+  const base = { isTraining: r.isTraining, dayIndex: r.index, chosen: r.chosen };
+  if (!t.separateDays) return { ...t.avg, ...base };
+  if (!r.isTraining) return { ...t.rest, ...base };
+  return { ...((r.index != null && t.perDay[r.index]) || t.training), ...base };
 }
 
 export function scaleNutrients(per100: Nutrients, amount: number): Nutrients {
@@ -275,7 +312,7 @@ export interface DayExpenditure {
  *  2) Activity-factor method → factor already includes typical exercise; recorded exercise NOT added.
  *  3) Split method → lifestyle baseline + exercise actually recorded that day.
  */
-export function dayExpenditure(p: Profile, em: EnergyModel, energy: EnergyDay | undefined, logs: WorkoutLog[]): DayExpenditure {
+export function dayExpenditure(p: Profile, em: EnergyModel, energy: EnergyDay | undefined, logs: WorkoutLog[], plannedKcal = 0): DayExpenditure {
   const fromEnergy = (energy?.resistanceKcal ?? 0) + (energy?.cardioKcal ?? 0) + (energy?.otherKcal ?? 0);
   const fromLogs = logs.reduce((s, l) => s + (l.resistanceKcal ?? 0) + (l.cardioKcal ?? 0), 0);
   const hasEnergyExercise = energy && (energy.resistanceKcal != null || energy.cardioKcal != null || energy.otherKcal != null);
@@ -291,6 +328,10 @@ export function dayExpenditure(p: Profile, em: EnergyModel, energy: EnergyDay | 
       explanation: 'معامل النشاط المختار يتضمن التمارين المعتادة أصلًا، لذلك لم تُضَف سعرات التمارين المسجلة حتى لا تُحسب مرتين. تظهر للاطلاع فقط.' };
   }
   const base = em.bmr * p.lifestyleFactor;
+  if (exerciseRecorded === 0 && plannedKcal > 0) {
+    return { source: 'split', sourceLabel: 'نشاط الحياة اليومية + تمرين اليوم المخطط', expenditure: base + plannedKcal, baseline: base, exerciseRecorded, exerciseAdded: plannedKcal,
+      explanation: 'لم تُسجَّل سعرات تمارين لهذا اليوم، فأُضيف التقدير المخطط لتمرين اليوم الذي اخترته. سجّل التمرين الفعلي لتقدير أدق.' };
+  }
   return { source: 'split', sourceLabel: 'نشاط الحياة اليومية + التمارين المسجلة', expenditure: base + exerciseRecorded, baseline: base, exerciseRecorded, exerciseAdded: exerciseRecorded,
     explanation: 'الإنفاق = الأيض الأساسي × معامل نشاط الحياة اليومية (دون تمارين) + سعرات التمارين المسجلة فعليًا في هذا اليوم.' };
 }

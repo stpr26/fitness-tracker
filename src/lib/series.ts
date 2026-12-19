@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useRange } from './db';
-import { dayExpenditure, energyModel, bodyComposition, computeTargets, linearTrend, movingAverage, sumNutrients, targetForDate } from './calc';
+import { dayExpenditure, energyModel, bodyComposition, computeTargets, linearTrend, movingAverage, resolveDay, sumNutrients, targetForDate } from './calc';
 import { addDays, daysBetween } from './format';
 import type { AppModel } from './model';
 
@@ -23,8 +23,9 @@ export function useDailySeries(model: AppModel, from: string, to: string) {
   const foods = useRange('foods', from, to);
   const energy = useRange('energy', from, to);
   const workouts = useRange('workouts', from, to);
+  const choices = useRange('daychoice', from, to);
   return useMemo(() => {
-    if (!foods || !energy || !workouts) return null;
+    if (!foods || !energy || !workouts || !choices) return null;
     const n = daysBetween(from, to) + 1;
     const rows: DayRow[] = [];
     const meas = model.measurements;
@@ -42,9 +43,10 @@ export function useDailySeries(model: AppModel, from: string, to: string) {
       if (prior) {
         const comp = bodyComposition(model.profile, { weightKg: prior.weightKg, bodyFat: bfPrior });
         const em = energyModel(model.profile, comp, model.plan);
-        const tg = targetForDate(computeTargets(model.profile, comp, em), em, date);
+        const choice = choices.find((c) => c.date === date)?.choice;
+        const tg = targetForDate(computeTargets(model.profile, comp, em), em, date, choice);
         target = tg.kcal; tp = tg.protein; tc = tg.carbs; tf = tg.fat; plannedTraining = tg.isTraining;
-        const ex = dayExpenditure(model.profile, em, energy.find((e) => e.date === date), workouts.filter((w) => w.date === date));
+        const ex = dayExpenditure(model.profile, em, energy.find((e) => e.date === date), workouts.filter((w) => w.date === date), resolveDay(em, date, choice).plannedKcal);
         expenditure = ex.expenditure; src = ex.sourceLabel;
       }
       const logged = dayFoods.length > 0;
@@ -61,7 +63,7 @@ export function useDailySeries(model: AppModel, from: string, to: string) {
     const ma = movingAverage(rows, 'weight', 7);
     rows.forEach((r, i) => { r.weightMA = rows.slice(Math.max(0, i - 6), i + 1).some((x) => x.weight != null) ? ma[i] : null; });
     return rows;
-  }, [foods, energy, workouts, model, from, to]);
+  }, [foods, energy, workouts, choices, model, from, to]);
 }
 
 /** Weekly weight change from linear regression on weigh-ins (kg/week). */
